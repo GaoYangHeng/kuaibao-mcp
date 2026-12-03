@@ -1,0 +1,30 @@
+# 凭据与登录态
+tmp/
+*.token
+kuaibao_token.json
+kuaibao_env.sh
+cdp_capture.pid
+
+# 浏览器 profile
+edge_login_profile*/
+*.der
+*.pem
+
+# 抓包与导出数据
+*.mitm
+*.har
+*.xlsx
+*.xls
+*.doc
+*.docx
+
+# Python 缓存与依赖
+__pycache__/
+*.py[cod]
+node_modules/
+.venv/
+venv/
+
+# 本地配置
+.env
+*.local

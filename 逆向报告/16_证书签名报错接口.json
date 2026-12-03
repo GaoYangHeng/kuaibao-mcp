@@ -1,0 +1,66 @@
+[
+ {
+  "t": 1796220937.2790146,
+  "url": "https://metrics-drcn.dt.hihonorcloud.com/common/hioperqrt",
+  "method": "POST",
+  "req": "b'x\\x9cEVKk]\\xc9\\x11\\xfe/wm\\rU\\xdd\\xd5]\\xdd\\x86Y\\x04C`B\\xb2\\xca\\xc0L\\x12\\x82\\xa9\\xae\\x87%f\\xa4+K\\x8aa0\\xfe\\xef\\xf9\\xae\\xb3\\xc8B\\xe8<\\xebT}\\xaf\\xba_/aovy\\xff\\xaf\\xaf\\x97\\xfb\\xb4\\xc8\\x97\\xcb\\xfb\\xaf\\x97\\xe7\\x97\\xeb\\xdb\\xd5\\xaf\\xbf\\x7f\\xfc\\x92/\\xaf\\x0f\\xd7\\xa7\\xcb\\xfbK\\xbb\\xbc\\xbb\\xf8\\xf5\\xf1\\xf9%__?>^#q\\x8dq\\xed5_\\xbe<x>\\x04\\xce\\xef\\x1f\\xae\\xcf\\xf9\\xf2\\xf9\\xe5\\r\\xd7\\xed\\xf9\\xf9\\xfb5\\xbc\\xf3\\xc3\\xfd\\xc3\\xfd\\xf5\\xe9\\xfa\\xf2\\xc3\\xfd\\xe3\\xff_x\\xb3O\\xb8\\xfb\\xd7\\xeb\\xa7O\\xf8\\xe4\\xbb\\xcb\\xfd\\xa3\\xf9\\xed+i\\xa5\\xa7w\\xb6\\xdd\\xcd\\x06\\xb1\\xb2\\xf4\\xf2\\xae\\xa4\\xbe3\\xddk\\xea\\xd4j\\xd5O?Gf.q^\\xbeBt\\xb2\\x85\\xa1R\\xe4\\xf7~\\x9e\\xea\\xfa\\xf1\\xde^\\xefQ\\xf4\\x1f\\xbf\\x9d\\xfdK\\xff\\xedi=\\xff|\\xfd\\xe3\\xf3O\\x1f~\\xfe\\xfb_\\xfe\\xf4\\xec\\xf7/\\xbf\\xe6\\xdb\\xfe\\xe5\\xcf\\x7f[\\x1f\\xfe\\x99\\x1f\\xec\\xd7O\\xd7O\\x7f\\xc8\\x8f(\\xf0\\x92\\x9f\\xff\\x93\\xafo\\xdf\\xbb_\\xa9}x\\xba\\x0e\\xdf\\xc2Mwre\\x1f\\x8b\\xac\\x06\\x97\\xc4\\x9d\\xdc\\xfdo\\x84;\\xbak|w\\x03\\xe9\\xed'",
+  "resp": "{\"error_msg\":\"limited by honor-agw-workflow\"}\n",
+  "status": 429
+ },
+ {
+  "t": 1796220951.9059105,
+  "url": "https://kbc-prod.dtinsure.com/favicon.ico",
+  "method": "GET",
+  "req": "",
+  "resp": "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n<!-- a padding to disable MSIE and Chrome friendly error page -->\r\n",
+  "status": 404
+ },
+ {
+  "t": 1796221094.0394592,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pv/v3/getFamilySecurity",
+  "method": "POST",
+  "req": "{\"hostCustomerId\":\"\",\"customerId\":\"\"}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"参数异常\"}",
+  "status": 200
+ },
+ {
+  "t": 1796221094.0479674,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pm/api/crm/customer/listServiceRecords",
+  "method": "POST",
+  "req": "{\"type\":0,\"agentId\":\"<YOUR_USERID>\",\"customerId\":\"\"}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"查询服务记录列表入参有误\"}",
+  "status": 200
+ },
+ {
+  "t": 1796221094.0670102,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pm/api/crm/customer/getAgentBehavior",
+  "method": "POST",
+  "req": "{\"pageNum\":1,\"pageSize\":200,\"type\":0,\"userId\":\"<YOUR_USERID>\",\"tenantId\":\"T0001\",\"dateFilter\":\"2026-12\"}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"查询互动记录入参有误\"}",
+  "status": 200
+ },
+ {
+  "t": 1796221094.372001,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pm/api/crm/customer/getBaseInfo",
+  "method": "POST",
+  "req": "{}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"参数异常 customerId为空\"}",
+  "status": 200
+ },
+ {
+  "t": 1796221094.552723,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pm/api/crm/customer/getHostTabInfo",
+  "method": "POST",
+  "req": "{}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"参数异常 customerId为空\"}",
+  "status": 200
+ },
+ {
+  "t": 1796221097.2115507,
+  "url": "https://kbc-prod.dtinsure.com/gateway/kbc-pm/api/crm/customer/listServiceRecords",
+  "method": "POST",
+  "req": "{\"type\":0,\"agentId\":\"<YOUR_USERID>\",\"customerId\":\"\"}",
+  "resp": "{\"resp_code\":1,\"resp_msg\":\"查询服务记录列表入参有误\"}",
+  "status": 200
+ }
+]
