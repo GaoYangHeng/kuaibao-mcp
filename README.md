@@ -4,6 +4,8 @@
 
 关键词：快保、快宝、大童保险、快保信息抓取、客户数据抓取、保单查询、家庭保单、检视报告、接口抓包、逆向分析、MCP Server、保险 Agent。
 
+字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，`roleStr`/`relationType`/`gender`/`certificatesType`/`policyStatus`/`inputSource` 等数字码换成「投保人」「本人」「女」「居民身份证」「有效」「平台自动托管」等中文值，证件号自动附带身份证前 6 位解析出的省/市/区县。不会向外暴露平台内部字段原码。
+
 ## 免责声明
 
 - 本项目仅用于个人在自己的合法账号、授权范围内做数据整理与自动化，不提供任何绕过登录、批量爬取他人数据、破解接口鉴权的能力。
@@ -14,7 +16,8 @@
 
 ```
 mcp-fastbao/
-  server.py        MCP 服务端（stdio JSON-RPC，20+ 工具，零第三方依赖）
+  server.py        MCP 服务端（stdio JSON-RPC，24 工具，零第三方依赖）
+  fields.py        字段中文化：英文 key + 数字码 -> 中文名/中文值/地区名
   sensitive.py     敏感字段脱敏工具
   browser_login.py 登录入口：拉起 Edge 窗口 + CDP 抓取进程
   cdp_capture.py   通过 Chrome DevTools Protocol 抓取登录凭据
