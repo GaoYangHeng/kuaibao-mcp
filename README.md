@@ -16,7 +16,7 @@
 
 ```
 mcp-fastbao/
-  server.py        MCP 服务端（stdio JSON-RPC，24 工具，零第三方依赖）
+  server.py        MCP 服务端（stdio JSON-RPC，25 工具，零第三方依赖）
   fields.py        字段中文化：英文 key + 数字码 -> 中文名/中文值/地区名
   sensitive.py     敏感字段脱敏工具
   browser_login.py 登录入口：拉起 Edge 窗口 + CDP 抓取进程
@@ -43,11 +43,14 @@ mcp-fastbao/
 
 ## MCP 工具概览
 
-- 登录：`prepare_login`、`get_login_status`、`wait_for_login`、`apply_login`
+- 登录：`prepare_login`（支持 `force=true` 清旧凭据）、`reset_login`（清凭据）、`get_login_status`、`wait_for_login`、`apply_login`
 - 客户：`list_customers`、`get_customer_detail`、`customer_overview`、`followup_summary`
-- 保单：`get_host_policies`、`get_family_policies`、`get_family_policies_masked`
+- 保单：`get_host_policies`（全量首选）、`get_family_policies`、`get_family_policies_masked`
+- 家庭：`get_host_tab_info`（取 uocCustomerId）、`get_family_insured`（家庭成员名单）、`get_family_security`（保额与亲属关系唯一入口）
 - 检视报告：相关工具见 `tools/list`
-- 其他：`raw_request`（原始请求）
+- 其他：`raw_request`（已实现的底层原始请求逃生舱）
+
+**选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
 
 完整列表以 `tools/list` 返回为准。
 

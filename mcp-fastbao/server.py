@@ -95,7 +95,7 @@ BASES = {
     "pv": HOST + "/kbc-pv",
 }
 
-SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.0.0"}
+SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.1.0"}
 
 # 不用系统代理（环境里残留的 127.0.0.1:40000 会害死直连）
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -141,11 +141,11 @@ TOOLS = [
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
     {"name": "get_host_tab_info", "description": (
         "【用途】客户托管主页信息：家庭保单数、年缴保费、家庭成员数，以及关键的 uocCustomerId。\n"
-        "【触发场景】查看客户托管概况；或准备调用 get_family_insured、get_family_policies、get_family_policies_masked 前的必备一步。\n"
-        "【前置依赖】需已登录；需 customerId。\n"
+        "【触发场景】要拿 uocCustomerId 作为家庭类工具的输入时调用本工具；或只需看托管汇总数字时。\n"
+        "【前置依赖】需已登录；需 customerId（从 list_customers 取）。\n"
         "【参数】customerId 必填。\n"
         "【返回】托管统计对象，其中 uocCustomerId 是家庭保单类工具的输入，字段已中文化。\n"
-        "【注意】uocCustomerId 与 customerId 不是同一个值，必须先取再用。"
+        "【注意】uocCustomerId 与 customerId 不是同一个值，必须先取再用。本工具只给汇总数字，不要拿 memberCount 再逐个去 list_customers / get_customer_detail 查客户——要家庭成员名单直接调 get_family_insured，要家庭保单直接调 get_host_policies，要家庭关系/保额直接调 get_family_security。"
     ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
     {"name": "get_portrait_labels", "description": (
@@ -206,12 +206,12 @@ TOOLS = [
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 10},
         "keyword": {"type": "string", "default": ""}, "sortType": {"type": "string", "default": "9"}}}},
     {"name": "get_family_insured", "description": (
-        "【用途】家庭被保险人列表。\n"
-        "【触发场景】查看某家庭下所有被保人时。\n"
-        "【前置依赖】需已登录；必须先调用 get_host_tab_info 拿到 uocCustomerId。\n"
+        "【用途】家庭被保险人名单：这是画家庭结构/家庭树的唯一成员名单入口。\n"
+        "【触发场景】用户要看「这家人有谁」「家庭成员名单」「画家庭结构」「家庭树」时，直接调本工具拿全部成员，不要先查家庭数再一个一个查客户。\n"
+        "【前置依赖】需已登录；uocCustomerId 从 get_host_tab_info 或 get_customer_info 拿。\n"
         "【参数】uocCustomerId 必填；userId 自动带入当前登录人。\n"
-        "【返回】被保人列表，字段已中文化。\n"
-        "【注意】传 customerId 会查不到，必须用 uocCustomerId。"
+        "【返回】被保人名单（姓名、性别、生日、保单数等），字段已中文化。\n"
+        "【重要限制】本工具只返回成员名单，不含任何亲属关系字段。要「谁是谁的配偶/子女/父母」请用 get_family_security——它的 familyMembers 里有 relation 关系字段（已中文化）；家庭树里的关系只能靠它或按投保人/被保人配对推断。"
     ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_family_policies", "description": (
@@ -224,12 +224,12 @@ TOOLS = [
     ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_family_security", "description": (
-        "【用途】家庭保障检视数据：保障缺口、保额分析等。\n"
-        "【触发场景】评估某个家庭保障是否充足、做保障检视报告时。\n"
-        "【前置依赖】需已登录；需 hostCustomerId（户主 customerId）与 customerId。\n"
+        "【用途】家庭保障检视数据：保额/保障缺口分析、家庭成员及亲属关系。这是唯一返回「保额」口径数据与亲属关系的工具。\n"
+        "【触发场景】用户问「保额多少」「保障够不够」「保障缺口」「家庭关系/谁是谁的家人」「画家庭树要标关系」时用本工具，不要用保单工具推保额。\n"
+        "【前置依赖】需已登录；需 hostCustomerId（户主 customerId）与 customerId（通常同一个户主 ID）。\n"
         "【参数】hostCustomerId 必填、customerId 必填。\n"
-        "【返回】保障检视分析结果对象，字段已中文化。\n"
-        "【注意】两个 ID 都要传，不能只传一个。"
+        "【返回】保障检视对象，含 familyMembers（每人带 relation 亲属关系，已中文化）、riskItems（riskGap/existingCoverage 等保额与缺口），字段已中文化。\n"
+        "【重要区别】get_host_policies / get_family_policies 等保单工具只返回保费(prem)，根本不返回保额，别拿保费当保额算；要看保额只能用本工具。注意 riskExposure 常为 0，完整计算需生成检视报告。"
     ), "inputSchema": {"type": "object", "properties": {
         "hostCustomerId": {"type": "string"}, "customerId": {"type": "string"}}, "required": ["hostCustomerId", "customerId"]}},
     {"name": "get_family_policies_masked", "description": (
@@ -246,7 +246,9 @@ TOOLS = [
         "【触发场景】**查保单的默认首选工具**。用户说「查某人名下保单」「托管保单」「所有保单」「家庭保单」「保单明细」时都用这个，不要用 get_family_policies（那个只查家庭池、会漏手动托管）。除非用户明确说「只看家庭池/平台自动同步的」，否则一律走全量。\n"
         "【前置依赖】需已登录；需 customerId（户主），从 list_customers 结果里取；工具内部自动先取家庭成员ID再拉全量。\n"
         "【参数】customerId 必填（户主）；masked 是否脱敏，默认 true，保持默认即可。\n"
-        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；成员关系、证件地区均显示中文。\n"
+        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；证件地区显示中文。\n"
+        "【重要限制】本接口只返回保费(prem)，不返回任何保额字段。用户问保额/保障缺口请改用 get_family_security；不要把保费当保额算。要家庭成员名单用 get_family_insured，要亲属关系用 get_family_security（本接口的成员列表没有 relation）。\n"
+        "【效率】一次调用拿全户主+全部成员的保单，不要先查家庭数再逐个客户查保单。\n"
         "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。"
     ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}, "masked": {"type": "boolean", "default": True, "description": "是否脱敏，默认 true"}}, "required": ["customerId"]}},
@@ -278,11 +280,11 @@ TOOLS = [
     ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20}, "initial": {"type": "string", "default": ""}}}},
     {"name": "raw_request", "description": (
-        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs）。\n"
-        "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时。\n"
+        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs）。此工具已实现并可用。\n"
+        "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时；不要为了「看看有没有数据」乱试路径。\n"
         "【前置依赖】需已登录；必须清楚目标接口路径与参数，否则会报业务错误。\n"
         "【参数】base 选 pm/uoc/pv/ucs；path 相对路径如“/crm/customer/getBaseInfo”；method 为 GET 或 POST(默认POST)；params 请求体或查询参数对象。\n"
-        "【返回】接口原始返回（字段已中文化）。\n"
+        "【返回】接口原始返回（字段已中文化，但不走专用工具的脱敏管线；含敏感信息时 Agent 必须自行脱敏后再输出）。\n"
         "【注意】这是底层工具，用错 path 或参数会返回业务错误；优先用上面已封装的专用工具。"
     ), "inputSchema": {"type": "object", "properties": {
         "base": {"type": "string", "enum": ["pm", "uoc", "pv", "ucs"]}, "path": {"type": "string"},
@@ -292,17 +294,27 @@ TOOLS = [
         "【用途】启动本地登录流程：自动拉起 Edge 登录窗口并搭好 CDP 抓 token 的后台进程。\n"
         "【触发场景】尚未登录或登录已过期、需要重新登录时——这是登录流程的第一步。\n"
         "【前置依赖】无需 token（正是用来获取 token 的）；本机需已安装 Edge。\n"
-        "【参数】port 本地登录代理端口(默认8765)，一般保持默认。\n"
+        "【参数】port 本地登录代理端口(默认8765)；force 是否先清除旧凭据再登录，token 过期或换账号时传 true。\n"
         "【返回】login_url 登录页地址、status_url、proxy 状态与提示消息。\n"
         "【注意】本工具会自己弹出 Edge 窗口，Agent 千万不要再用内置浏览器打开 login_url；请提示用户在弹出的 Edge 窗口里完成登录。登录期间 Agent 必须留在当前对话里持续等待（用 get_login_status / wait_for_login 轮询），绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败。"
     ), "inputSchema": {"type": "object", "properties": {
-        "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
+        "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"},
+        "force": {"type": "boolean", "default": False, "description": "先清除旧凭据再登录，token 过期或换账号时传 true"}}}},
+    {"name": "reset_login", "description": (
+        "【用途】清除本地登录凭据（token 文件与进程内缓存），用于 token 过期、换账号、或准备重新登录时。\n"
+        "【触发场景】apply_login 返回 ok=false、业务接口报 401/402、或用户说「重新登录/换账号」时——先调本工具清掉旧凭据，再调 prepare_login。\n"
+        "【前置依赖】无需 token；随时可调用。\n"
+        "【参数】无。\n"
+        "【返回】ok=true、credential_removed 是否删掉了文件，以及下一步提示。\n"
+        "【注意】清凭据不会关闭 Edge 窗口；清完后所有接口会提示未登录，必须重新走 prepare_login + wait_for_login + apply_login。也可在 prepare_login 传 force=true 一步完成。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_login_status", "description": (
         "【用途】查询当前登录状态：是否登录、掩码后的 token 与 userId、租户、抓取时间。\n"
         "【触发场景】prepare_login 后确认用户是否已在 Edge 窗口完成登录，或排查登录问题。\n"
         "【前置依赖】通常先调用 prepare_login；未登录时返回 logged_in=false 及提示。\n"
         "【参数】port 本地登录代理端口(默认8765)。\n"
         "【返回】脱敏状态对象，绝不包含明文 token。\n"
+        "【重要限制】本工具只读本地凭据文件：logged_in=true 只表示「本地存在凭据」，不代表凭据有效、更不代表没过期。今天就有 token 文件在但接口 401 的情况。必须再用 apply_login 实际调一次接口才算真正登录成功。\n"
         "【注意】查询期间 Agent 必须留在当前对话里持续等待，绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败；如尚未登录请继续等待并复查，不要让用户去别处操作或结束会话。"
     ), "inputSchema": {"type": "object", "properties": {
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
@@ -311,8 +323,9 @@ TOOLS = [
         "【触发场景】prepare_login 后等待用户在 Edge 窗口完成登录——这是登录流程的等待步骤。\n"
         "【前置依赖】需先调用 prepare_login 弹出 Edge 窗口。\n"
         "【参数】timeout 等待秒数(默认120，最大300)；port 本地登录代理端口(默认8765)。\n"
-        "【返回】登录成功返回脱敏状态（logged_in=true）；超时返回 logged_in=false 与超时错误。\n"
-        "【注意】本工具会占用整个等待时间，期间 Agent 必须留在当前对话里持续等待，绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败；超时后可再次调用或提醒用户检查 Edge 窗口。"
+        "【返回】检测到本地凭据即返回脱敏状态（logged_in=true）；超时返回 logged_in=false 与超时错误。\n"
+        "【重要限制】本工具只轮询本地 token 文件是否存在：一旦文件在就立刻返回 logged_in=true，不会验证 token 是否有效。出现过瞬间回报「已登录」但 apply_login 却 401 的情况。所以 wait_for_login 成功后必须再调 apply_login 做真实验证，不要只凭本工具结果就告诉用户「登录成功」。\n"
+        "【注意】本工具会占用整个等待时间，期间 Agent 必须留在当前对话里持续等待，绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败；超时后可再次调用或提醒用户检查 Edge 窗口。若旧凭据还在导致秒回成功，先 reset_login 或 prepare_login force=true 再等。"
     ), "inputSchema": {"type": "object", "properties": {
         "timeout": {"type": "integer", "default": 120, "maximum": 300, "description": "等待秒数"},
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
@@ -361,7 +374,6 @@ def _body(name, a):
     if name in ("get_renewal_customers", "get_birthday_customers", "get_followup_customers"):
         return {"pageNum": a.get("pageNum", 1), "pageSize": a.get("pageSize", 20),
                 "param": {"initial": a.get("initial", "")}, "sort": ""}
-    if name == "raw_request": return dict(a.get("params") or {})
     return _cid(a)
 
 ROUTES = {
@@ -569,10 +581,43 @@ def _decode(result):
         return result
 
 
+def _clear_credentials():
+    """删除本地凭据文件并清空进程内缓存（环境变量里的 token 也一起清，避免假报成功）。"""
+    global _CRED_CACHE, _CRED_CACHE_KEY
+    try:
+        os.remove(TOKEN_FILE)
+        removed = True
+    except OSError:
+        removed = False
+    for k in ("KUAIBAO_TOKEN", "KUAIBAO_USERID"):
+        os.environ.pop(k, None)
+    _CRED_CACHE, _CRED_CACHE_KEY = None, None
+    return removed
+
+
 def call_tool(name, arguments, _raw=False):
     """调用工具。_raw=True 仅内部使用（apply_login 读 total），跳过中文化。"""
     arguments = arguments or {}
+    if name == "raw_request":
+        base = str(arguments.get("base", "")).strip()
+        path = str(arguments.get("path", "")).strip()
+        method = str(arguments.get("method", "POST") or "POST").upper()
+        if base not in BASES:
+            return {"error": "base 必须是 pm/uoc/pv/ucs 之一"}
+        if not path:
+            return {"error": "缺少 path"}
+        if method not in ("GET", "POST"):
+            return {"error": "method 只支持 GET 或 POST"}
+        result = http_request(base, path, method, arguments.get("params") or {})
+        return result if _raw else _decode(result)
+    if name == "reset_login":
+        removed = _clear_credentials()
+        return {"ok": True, "credential_removed": removed,
+                "message": "本地凭据已清除（%s），请调用 prepare_login 重新登录。" %
+                           ("已删除 token 文件" if removed else "无 token 文件或已删除")}
     if name == "prepare_login":
+        if arguments.get("force"):
+            _clear_credentials()
         return _prepare_login(arguments.get("port", 8765))
     if name == "get_login_status":
         return _status_result(_as_int(arguments.get("port", 8765), 8765))
