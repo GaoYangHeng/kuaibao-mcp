@@ -101,61 +101,229 @@ SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.0.0"}
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 TOOLS = [
-    {"name": "list_customers", "description": "当前登录人名下客户列表（分页）。total 约 1331。", "inputSchema": {"type": "object", "properties": {
+    {"name": "list_customers", "description": (
+        "【用途】分页获取当前登录销售名下的客户列表。\n"
+        "【触发场景】用户要浏览或查找客户、按姓名首字母或关键字筛选、翻页查看更多客户时。\n"
+        "【前置依赖】需先完成登录（prepare_login + wait_for_login），未登录会返回先登录的提示。\n"
+        "【参数】pageNum 页码(默认1)；pageSize 每页条数(默认20)；keyWord 姓名或手机号关键字；tabType 客户标签类型(默认1)；initial 姓名首字母；noReachFlag 未联系标记(默认Y)。\n"
+        "【返回】客户分页对象，含 total(当前约1331) 与 records 列表，每条记录带 customerId；返回字段已中文化。\n"
+        "【注意】只返回当前登录人名下客户；customerId 必须从返回结果中取，不要编造。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20},
         "keyWord": {"type": "string", "default": ""}, "tabType": {"type": "integer", "default": 1},
         "initial": {"type": "string", "default": ""}, "noReachFlag": {"type": "string", "default": "Y"}}}},
-    {"name": "customer_overview", "description": "客户总览统计：总数/成交/托管/活跃度分布/月度新增。", "inputSchema": {"type": "object", "properties": {
+    {"name": "customer_overview", "description": (
+        "【用途】客户总览统计：客户总数、成交数、托管数、活跃度分布与月度新增趋势。\n"
+        "【触发场景】用户问“我有多少客户”“客户结构/活跃度如何”“本月新增多少客户”等统计性问题时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】queryType 查询类型(默认字符串“1”)，一般保持默认。\n"
+        "【返回】统计聚合对象（数量与分布字段），字段已中文化。\n"
+        "【注意】这是聚合统计，不返回客户明细；要看名单请用 list_customers。"
+    ), "inputSchema": {"type": "object", "properties": {
         "queryType": {"type": "string", "default": "1"}}}},
-    {"name": "followup_summary", "description": "待跟进保单数/客户续保数/生日客户数。", "inputSchema": {"type": "object", "properties": {
+    {"name": "followup_summary", "description": (
+        "【用途】待跟进汇总：待跟进保单数、客户续保数、本月生日客户数。\n"
+        "【触发场景】用户问“有多少要跟进”“多少客户要续保”“本月要联系谁”时应先看数量。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】queryType 查询类型(默认字符串“1”)。\n"
+        "【返回】三项计数的汇总对象，字段已中文化。\n"
+        "【注意】这里只给数量；要看具体名单分别用 get_followup_customers、get_renewal_customers、get_birthday_customers。"
+    ), "inputSchema": {"type": "object", "properties": {
         "queryType": {"type": "string", "default": "1"}}}},
-    {"name": "get_customer_detail", "description": "客户基本信息：姓名/证件/手机号掩码与密文/生日/客户等级/星级。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_customer_detail", "description": (
+        "【用途】客户基本档案：姓名、证件号、手机号（掩码与密文）、生日、客户等级、星级等。\n"
+        "【触发场景】用户要看某个客户的基本资料或身份信息时。\n"
+        "【前置依赖】需已登录；需 customerId（从 list_customers 等列表工具获取）。\n"
+        "【参数】customerId 必填，客户唯一标识。\n"
+        "【返回】客户基本信息对象，敏感字段已脱敏，字段已中文化。\n"
+        "【注意】证件号与手机号以掩码形式返回，明文不出进程，不要试图还原或承诺提供完整号码。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
-    {"name": "get_host_tab_info", "description": "客户托管主页信息：家庭保单数/年缴保费/成员数/uocCustomerId。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_host_tab_info", "description": (
+        "【用途】客户托管主页信息：家庭保单数、年缴保费、家庭成员数，以及关键的 uocCustomerId。\n"
+        "【触发场景】查看客户托管概况；或准备调用 get_family_insured、get_family_policies、get_family_policies_masked 前的必备一步。\n"
+        "【前置依赖】需已登录；需 customerId。\n"
+        "【参数】customerId 必填。\n"
+        "【返回】托管统计对象，其中 uocCustomerId 是家庭保单类工具的输入，字段已中文化。\n"
+        "【注意】uocCustomerId 与 customerId 不是同一个值，必须先取再用。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
-    {"name": "get_portrait_labels", "description": "客户画像标签：核心/风险/业务三类。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_portrait_labels", "description": (
+        "【用途】客户画像标签，分核心、风险、业务三类。\n"
+        "【触发场景】想了解客户特征、偏好、风险点，做精准营销或服务分层时。\n"
+        "【前置依赖】需已登录；需 customerId。\n"
+        "【参数】customerId 必填。\n"
+        "【返回】三类画像标签的列表或对象，字段已中文化。\n"
+        "【注意】标签是系统计算结果，仅供参考，不代表绝对结论。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
-    {"name": "get_service_records", "description": "客户服务记录。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_service_records", "description": (
+        "【用途】客户服务记录：联系、回访、投诉等服务历史。\n"
+        "【触发场景】用户问“这个客户之前联系过吗”“服务记录有哪些”时。\n"
+        "【前置依赖】需已登录；需 customerId；agentId 自动取当前登录人的 userId。\n"
+        "【参数】customerId 必填。\n"
+        "【返回】服务记录列表，含时间、类型、内容等，字段已中文化。\n"
+        "【注意】只返回当前登录人相关的服务记录。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
-    {"name": "get_agent_behavior", "description": "客户互动记录（按月份）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_agent_behavior", "description": (
+        "【用途】客户互动行为记录，按月份查询。\n"
+        "【触发场景】分析客户近期互动活跃度、查看某月触达情况时。\n"
+        "【前置依赖】需已登录；需 customerId。\n"
+        "【参数】customerId 必填；dateFilter 月份字符串如“2026-12”，默认取当前月。\n"
+        "【返回】该月互动行为分页列表（最多200条），字段已中文化。\n"
+        "【注意】月份格式必须是 YYYY-MM。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}, "dateFilter": {"type": "string", "description": "如 2026-12"}}, "required": ["customerId"]}},
-    {"name": "get_customer_info", "description": "客户主要信息：unionId/nickName/visitorId/托管时间。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_customer_info", "description": (
+        "【用途】客户主要信息：unionId、nickName、visitorId、托管时间等开放标识。\n"
+        "【触发场景】需要客户在系统内的开放标识、昵称或托管起始时间时。\n"
+        "【前置依赖】需已登录；需 customerId。\n"
+        "【参数】customerId 必填。\n"
+        "【返回】客户主要信息对象，字段已中文化。\n"
+        "【注意】本工具走 /customer/getCustomerInfo，返回字段与 get_customer_detail 不同，按需选用。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
-    {"name": "list_opportunities", "description": "商机/机会客户分页列表（约 514 条）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "list_opportunities", "description": (
+        "【用途】商机/机会客户分页列表（约514条）。\n"
+        "【触发场景】查看销售机会、潜在成交客户、按机会类型或排序筛选时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】pageNum(默认1)、pageSize(默认10)、keyWord 关键字、opportunityType 机会类型(默认1)、sortType 排序字段(默认“3”)、isDesc 是否降序(默认1)。\n"
+        "【返回】商机分页对象，含 total 与 records，字段已中文化。\n"
+        "【注意】商机客户与普通客户列表不同源，不要混用。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 10},
         "keyWord": {"type": "string", "default": ""}, "opportunityType": {"type": "integer", "default": 1},
         "sortType": {"type": "string", "default": "3"}, "isDesc": {"type": "integer", "default": 1}}}},
-    {"name": "list_family_pool", "description": "家庭池客户分页列表（约 855 条）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "list_family_pool", "description": (
+        "【用途】家庭池客户分页列表（约855条）。\n"
+        "【触发场景】查看家庭客户池、按关键字或排序筛选家庭客户时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】pageNum(默认1)、pageSize(默认10)、keyword 关键字、sortType 排序字段(默认“9”)。\n"
+        "【返回】家庭池分页对象，字段已中文化。\n"
+        "【注意】参数名是 keyword（全小写），与 list_customers 的 keyWord 不同。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 10},
         "keyword": {"type": "string", "default": ""}, "sortType": {"type": "string", "default": "9"}}}},
-    {"name": "get_family_insured", "description": "家庭被保险人列表。需先由 get_host_tab_info 拿到 uocCustomerId。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_family_insured", "description": (
+        "【用途】家庭被保险人列表。\n"
+        "【触发场景】查看某家庭下所有被保人时。\n"
+        "【前置依赖】需已登录；必须先调用 get_host_tab_info 拿到 uocCustomerId。\n"
+        "【参数】uocCustomerId 必填；userId 自动带入当前登录人。\n"
+        "【返回】被保人列表，字段已中文化。\n"
+        "【注意】传 customerId 会查不到，必须用 uocCustomerId。"
+    ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
-    {"name": "get_family_policies", "description": "家庭保单列表。需 uocCustomerId。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_family_policies", "description": (
+        "【用途】家庭保单列表（家庭池接口的简版，仅覆盖平台自动同步的保单）。\n"
+        "【触发场景】用户明确只要家庭池口径的保单时。**查保单默认不要用这个工具**——用户说「查某人名下保单/托管保单/所有保单」时一律用 get_host_policies，它一次拿全平台自动托管 + 手动导入 + 手动录入，不会漏手动托管。\n"
+        "【前置依赖】需已登录；需 uocCustomerId（由 get_host_tab_info 获取）。\n"
+        "【参数】uocCustomerId 必填。\n"
+        "【返回】家庭保单列表，字段已中文化。\n"
+        "【注意】默认全量优先用 get_host_policies；本工具只作为用户明确指定家庭池口径时的子集入口。要含姓名证号手机号的明细用 get_family_policies_masked。"
+    ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
-    {"name": "get_family_security", "description": "家庭保障检视数据。需 hostCustomerId 与 customerId。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_family_security", "description": (
+        "【用途】家庭保障检视数据：保障缺口、保额分析等。\n"
+        "【触发场景】评估某个家庭保障是否充足、做保障检视报告时。\n"
+        "【前置依赖】需已登录；需 hostCustomerId（户主 customerId）与 customerId。\n"
+        "【参数】hostCustomerId 必填、customerId 必填。\n"
+        "【返回】保障检视分析结果对象，字段已中文化。\n"
+        "【注意】两个 ID 都要传，不能只传一个。"
+    ), "inputSchema": {"type": "object", "properties": {
         "hostCustomerId": {"type": "string"}, "customerId": {"type": "string"}}, "required": ["hostCustomerId", "customerId"]}},
-    {"name": "get_family_policies_masked", "description": "家庭保单明细（含投保人/被保人完整姓名、身份证号、手机号），返回时自动脱敏（首尾各留3位）。需 uocCustomerId。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_family_policies_masked", "description": (
+        "【用途】家庭保单明细，含投保人/被保人完整姓名、身份证号、手机号，但返回前自动脱敏。\n"
+        "【触发场景】需要展示保单明细中的人员与证件信息时。\n"
+        "【前置依赖】需已登录；需 uocCustomerId（由 get_host_tab_info 获取）。\n"
+        "【参数】uocCustomerId 必填。\n"
+        "【返回】家庭保单明细；姓名/证件号/手机号已脱敏（首尾各留3位），字段已中文化。\n"
+        "【注意】明文身份证与手机号绝不会返回，不要向用户承诺提供完整号码。"
+    ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
-    {"name": "get_host_policies", "description": "【全量托管保单】含平台自动+手动导入+手动录入三类，inputSource 区分来源。需 customerId（户主）。这是查保单的完整入口，优先于 get_family_policies。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_host_policies", "description": (
+        "【用途】全量托管保单查询，一次返回平台自动托管 + 手动导入 + 手动录入三类全部保单，字段「托管来源」区分来源。\n"
+        "【触发场景】**查保单的默认首选工具**。用户说「查某人名下保单」「托管保单」「所有保单」「家庭保单」「保单明细」时都用这个，不要用 get_family_policies（那个只查家庭池、会漏手动托管）。除非用户明确说「只看家庭池/平台自动同步的」，否则一律走全量。\n"
+        "【前置依赖】需已登录；需 customerId（户主），从 list_customers 结果里取；工具内部自动先取家庭成员ID再拉全量。\n"
+        "【参数】customerId 必填（户主）；masked 是否脱敏，默认 true，保持默认即可。\n"
+        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；成员关系、证件地区均显示中文。\n"
+        "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。"
+    ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}, "masked": {"type": "boolean", "default": True, "description": "是否脱敏，默认 true"}}, "required": ["customerId"]}},
-    {"name": "get_renewal_customers", "description": "续保客户列表（约39人）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_renewal_customers", "description": (
+        "【用途】即将续保客户列表（约39人）。\n"
+        "【触发场景】跟进续保、查看哪些客户保单快到期时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】pageNum(默认1)、pageSize(默认20)、initial 姓名首字母。\n"
+        "【返回】续保客户分页列表，字段已中文化。\n"
+        "【注意】这是名单明细；只看数量用 followup_summary。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20}, "initial": {"type": "string", "default": ""}}}},
-    {"name": "get_birthday_customers", "description": "本月生日客户列表（约16人）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_birthday_customers", "description": (
+        "【用途】本月生日客户列表（约16人）。\n"
+        "【触发场景】做生日关怀、查看本月过生日的客户时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】pageNum(默认1)、pageSize(默认20)、initial 姓名首字母。\n"
+        "【返回】本月生日客户分页列表，字段已中文化。\n"
+        "【注意】仅限当前月份，跨月需重新调用。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20}, "initial": {"type": "string", "default": ""}}}},
-    {"name": "get_followup_customers", "description": "待跟进客户列表。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_followup_customers", "description": (
+        "【用途】待跟进客户列表。\n"
+        "【触发场景】查看具体待跟进名单、安排回访时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】pageNum(默认1)、pageSize(默认20)、initial 姓名首字母。\n"
+        "【返回】待跟进客户分页列表，字段已中文化。\n"
+        "【注意】只看数量用 followup_summary。"
+    ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20}, "initial": {"type": "string", "default": ""}}}},
-    {"name": "raw_request", "description": "通用请求：调用任意已逆向出的接口。base 选 pm/uoc/pv/ucs，path 为相对路径。", "inputSchema": {"type": "object", "properties": {
+    {"name": "raw_request", "description": (
+        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs）。\n"
+        "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时。\n"
+        "【前置依赖】需已登录；必须清楚目标接口路径与参数，否则会报业务错误。\n"
+        "【参数】base 选 pm/uoc/pv/ucs；path 相对路径如“/crm/customer/getBaseInfo”；method 为 GET 或 POST(默认POST)；params 请求体或查询参数对象。\n"
+        "【返回】接口原始返回（字段已中文化）。\n"
+        "【注意】这是底层工具，用错 path 或参数会返回业务错误；优先用上面已封装的专用工具。"
+    ), "inputSchema": {"type": "object", "properties": {
         "base": {"type": "string", "enum": ["pm", "uoc", "pv", "ucs"]}, "path": {"type": "string"},
         "method": {"type": "string", "enum": ["GET", "POST"], "default": "POST"},
         "params": {"type": "object", "default": {}}}, "required": ["base", "path"]}},
-    {"name": "prepare_login", "description": "准备浏览器登录：拉起本地代理并返回登录链接（不自动打开浏览器，由 Agent 用内置浏览器打开 login_url）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "prepare_login", "description": (
+        "【用途】启动本地登录流程：自动拉起 Edge 登录窗口并搭好 CDP 抓 token 的后台进程。\n"
+        "【触发场景】尚未登录或登录已过期、需要重新登录时——这是登录流程的第一步。\n"
+        "【前置依赖】无需 token（正是用来获取 token 的）；本机需已安装 Edge。\n"
+        "【参数】port 本地登录代理端口(默认8765)，一般保持默认。\n"
+        "【返回】login_url 登录页地址、status_url、proxy 状态与提示消息。\n"
+        "【注意】本工具会自己弹出 Edge 窗口，Agent 千万不要再用内置浏览器打开 login_url；请提示用户在弹出的 Edge 窗口里完成登录。登录期间 Agent 必须留在当前对话里持续等待（用 get_login_status / wait_for_login 轮询），绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败。"
+    ), "inputSchema": {"type": "object", "properties": {
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
-    {"name": "get_login_status", "description": "查询本地登录代理状态，返回脱敏信息，绝不包含明文 token。", "inputSchema": {"type": "object", "properties": {
+    {"name": "get_login_status", "description": (
+        "【用途】查询当前登录状态：是否登录、掩码后的 token 与 userId、租户、抓取时间。\n"
+        "【触发场景】prepare_login 后确认用户是否已在 Edge 窗口完成登录，或排查登录问题。\n"
+        "【前置依赖】通常先调用 prepare_login；未登录时返回 logged_in=false 及提示。\n"
+        "【参数】port 本地登录代理端口(默认8765)。\n"
+        "【返回】脱敏状态对象，绝不包含明文 token。\n"
+        "【注意】查询期间 Agent 必须留在当前对话里持续等待，绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败；如尚未登录请继续等待并复查，不要让用户去别处操作或结束会话。"
+    ), "inputSchema": {"type": "object", "properties": {
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
-    {"name": "wait_for_login", "description": "每秒轮询登录状态，直到登录成功或超时（最长 300 秒）。", "inputSchema": {"type": "object", "properties": {
+    {"name": "wait_for_login", "description": (
+        "【用途】阻塞式轮询登录状态，每秒查一次，直到登录成功或超时。\n"
+        "【触发场景】prepare_login 后等待用户在 Edge 窗口完成登录——这是登录流程的等待步骤。\n"
+        "【前置依赖】需先调用 prepare_login 弹出 Edge 窗口。\n"
+        "【参数】timeout 等待秒数(默认120，最大300)；port 本地登录代理端口(默认8765)。\n"
+        "【返回】登录成功返回脱敏状态（logged_in=true）；超时返回 logged_in=false 与超时错误。\n"
+        "【注意】本工具会占用整个等待时间，期间 Agent 必须留在当前对话里持续等待，绝不能结束对话——结束对话会关闭 Edge 窗口导致登录失败；超时后可再次调用或提醒用户检查 Edge 窗口。"
+    ), "inputSchema": {"type": "object", "properties": {
         "timeout": {"type": "integer", "default": 120, "maximum": 300, "description": "等待秒数"},
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
-    {"name": "apply_login", "description": "强制重载本地凭据并调用客户接口验证登录是否生效。", "inputSchema": {"type": "object", "properties": {
+    {"name": "apply_login", "description": (
+        "【用途】验证登录是否真正生效：强制重载本地凭据，并实际调用一次客户接口（list_customers 第一页）检验。\n"
+        "【触发场景】get_login_status 或 wait_for_login 显示已登录后做最终确认；或切换账号后验证新凭据。\n"
+        "【前置依赖】需已完成登录且凭据已写入；无凭据时返回 ok=false 与提示，不会抛异常。\n"
+        "【参数】port 本地登录代理端口(默认8765)，保留兼容。\n"
+        "【返回】成功为 ok=true、total(客户总数)、userid_masked(掩码 userId)；无凭据为 ok=false 与 error 提示。\n"
+        "【注意】这是验证步骤，不会重新拉起 Edge 窗口；若 ok=false 请回到 prepare_login 重新登录。"
+    ), "inputSchema": {"type": "object", "properties": {
         "port": {"type": "integer", "default": 8765, "description": "本地登录代理端口"}}}},
 ]
 
@@ -222,7 +390,7 @@ MASK_TOOLS = {"get_family_policies_masked"}
 def http_request(base, path, method, params):
     cred = _cred()
     if not cred["token"]:
-        return {"error": "未设置 KUAIBAO_TOKEN，也未检测到本地登录凭据。先调用 prepare_login 拿链接让用户登录。"}
+        return {"error": NO_CRED_ERROR}
     url = BASES[base] + (path if path.startswith("/") else "/" + path)
     headers = {"Content-Type": "application/json;charset=UTF-8", "token": cred["token"],
                "tenantId": cred["tenantId"], "userId": cred["userId"], "User-Agent": "okhttp/4.9.3"}
@@ -246,9 +414,9 @@ def http_request(base, path, method, params):
     except Exception:
         return {"raw": raw[:10000]}
 
-# ---------- 浏览器登录对接（MCP 只给链接，绝不自己打开浏览器） ----------
-STATUS_UNREACHABLE = "本地登录代理未运行，请先调用 prepare_login"
-NO_CRED_ERROR = "未设置 KUAIBAO_TOKEN，也未检测到本地登录凭据。先调用 prepare_login 拿链接让用户登录。"
+# ---------- 浏览器登录对接（prepare_login 自己拉起 Edge 窗口，Agent 不要另开浏览器） ----------
+STATUS_UNREACHABLE = "本地登录代理未运行，请先调用 prepare_login 拉起 Edge 登录窗口"
+NO_CRED_ERROR = "未设置 KUAIBAO_TOKEN，也未检测到本地登录凭据。请先调用 prepare_login 拉起 Edge 登录窗口并完成登录，期间留在对话里持续等待，不要结束对话。"
 _STATUS_SENSITIVE = ("token", "secret", "password", "cookie", "authorization", "credential")
 _STATUS_ALLOW = {"logged_in", "loggedin", "userid_masked", "captured_at", "tenant_id",
                  "message", "status", "updated_at", "code", "proxy", "port"}
@@ -312,7 +480,7 @@ def _prepare_login(port=8765):
             break
     login_url, status_url = _parse_login_urls(output, port)
     return {"login_url": login_url, "status_url": status_url,
-            "message": "请用内置浏览器打开 login_url，登录后调用 get_login_status 或 wait_for_login",
+            "message": "已自动拉起 Edge 登录窗口，请在弹出的 Edge 窗口里完成登录（不要用内置浏览器再打开 login_url）。登录后留在当前对话里持续等待，用 get_login_status 或 wait_for_login 确认结果；切勿结束对话，否则 Edge 窗口会被关闭导致登录失败。最后用 apply_login 验证。",
             "proxy": "running"}
 
 def _sanitize_status(data):
@@ -381,7 +549,7 @@ def _apply_login(port=8765):
     cred = _load_cred(force=True)
     if not cred.get("token"):
         return {"ok": False, "error": NO_CRED_ERROR}
-    result = call_tool("list_customers", {"pageNum": 1, "pageSize": 1})
+    result = call_tool("list_customers", {"pageNum": 1, "pageSize": 1}, _raw=True)
     if isinstance(result, dict) and "error" in result:
         return {"ok": False, "error": _scrub_text(str(result["error"]))[:500]}
     total = None
@@ -392,7 +560,17 @@ def _apply_login(port=8765):
                 break
     return {"ok": True, "total": total, "userid_masked": _mask(cred.get("userId"))}
 
-def call_tool(name, arguments):
+def _decode(result):
+    """把内部英文键与数字码转成中文（失败时静默回退，不影响主流程）。"""
+    try:
+        import fields
+        return fields.decode_tree(result)
+    except Exception:
+        return result
+
+
+def call_tool(name, arguments, _raw=False):
+    """调用工具。_raw=True 仅内部使用（apply_login 读 total），跳过中文化。"""
     arguments = arguments or {}
     if name == "prepare_login":
         return _prepare_login(arguments.get("port", 8765))
@@ -420,7 +598,7 @@ def call_tool(name, arguments):
         if arguments.get("masked", True) and isinstance(result, dict):
             import sensitive
             result = sensitive.scrub_policy(result)
-        return result
+        return result if _raw else _decode(result)
     if name not in ROUTES:
         return {"error": "未知工具: %s" % name}
     base, path = ROUTES[name]
@@ -431,8 +609,9 @@ def call_tool(name, arguments):
     if isinstance(result, dict) and "resp_code" in result:
         code = str(result.get("resp_code"))
         if code not in ("0", "200"):
-            return {"error": "业务错误 %s: %s" % (code, result.get("resp_msg", "")), "raw": result}
-    return result
+            return {"error": "业务错误 %s: %s" % (code, result.get("resp_msg", "")),
+                    "raw": result if _raw else _decode(result)}
+    return result if _raw else _decode(result)
 
 def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
