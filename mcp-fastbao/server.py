@@ -211,7 +211,7 @@ TOOLS = [
         "【前置依赖】需已登录；uocCustomerId 从 get_host_tab_info 或 get_customer_info 拿。\n"
         "【参数】uocCustomerId 必填；userId 自动带入当前登录人。\n"
         "【返回】被保人名单（姓名、性别、生日、保单数等），字段已中文化。\n"
-        "【重要限制】本工具只返回成员名单，不含任何亲属关系字段。要「谁是谁的配偶/子女/父母」请用 get_family_security——它的 familyMembers 里有 relation 关系字段（已中文化）；家庭树里的关系只能靠它或按投保人/被保人配对推断。"
+        "【重要限制】本工具只返回成员名单，不含任何亲属关系字段。要「谁是谁的配偶/子女/父母」请用 get_family_security——它的 familyMembers 里有 relation 关系字段（已中文化）。但注意 relation 由客户建档时手工维护，实测错标很多（丈夫标成子女、长辈标成配偶），不能直接拿去画家庭树，必须与 get_host_policies 的投保人/被保人关系交叉验证。另外查 get_family_security 时 customerId 一定要传空串，传了具体 ID 就只回那一个人。"
     ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_family_policies", "description": (
@@ -225,13 +225,15 @@ TOOLS = [
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_family_security", "description": (
         "【用途】家庭保障检视数据：保额/保障缺口分析、家庭成员及亲属关系。这是唯一返回「保额」口径数据与亲属关系的工具。\n"
-        "【触发场景】用户问「保额多少」「保障够不够」「保障缺口」「家庭关系/谁是谁的家人」「画家庭树要标关系」时用本工具，不要用保单工具推保额。\n"
-        "【前置依赖】需已登录；需 hostCustomerId（户主 customerId）与 customerId（通常同一个户主 ID）。\n"
-        "【参数】hostCustomerId 必填、customerId 必填。\n"
+        "【触发场景】用户问「保额多少」「保障够不够」「保障缺口」「这家人有谁」「家庭关系/谁是谁的家人」「画家庭树要标关系」时用本工具，不要用保单工具推保额。\n"
+        "【前置依赖】需已登录；hostCustomerId 为户主 customerId（从 get_customer_detail / list_customers 取）。\n"
+        "【参数】hostCustomerId 必填。customerId 强烈建议传空串 \"\"（默认）——这是关键：传空 = 返回全家所有成员；一旦传了具体 customerId = 只返回那一个人。实测传户主本人 ID 只回 1 人，传空才回全家 7 人。要查全家千万不要填 customerId。\n"
         "【返回】保障检视对象，含 familyMembers（每人带 relation 亲属关系，已中文化）、riskItems（riskGap/existingCoverage 等保额与缺口），字段已中文化。\n"
+        "【数据质量警告】relation 是客户建档时手工维护的，实测存在明显错标（如丈夫标成子女、长辈标成配偶），不可直接拿去画家庭树。必须与保单里的投保人/被保人关系交叉验证后再下结论；向用户呈现时要说明这是「系统标注，可能不准」。\n"
         "【重要区别】get_host_policies / get_family_policies 等保单工具只返回保费(prem)，根本不返回保额，别拿保费当保额算；要看保额只能用本工具。注意 riskExposure 常为 0，完整计算需生成检视报告。"
     ), "inputSchema": {"type": "object", "properties": {
-        "hostCustomerId": {"type": "string"}, "customerId": {"type": "string"}}, "required": ["hostCustomerId", "customerId"]}},
+        "hostCustomerId": {"type": "string"}, "customerId": {"type": "string", "default": "", "description": "传空串查全家（默认，强烈建议）；传具体 ID 只查该成员"}},
+        "required": ["hostCustomerId"]}},
     {"name": "get_family_policies_masked", "description": (
         "【用途】家庭保单明细，含投保人/被保人完整姓名、身份证号、手机号，但返回前自动脱敏。\n"
         "【触发场景】需要展示保单明细中的人员与证件信息时。\n"
@@ -370,7 +372,7 @@ def _body(name, a):
     if name in ("get_family_policies", "get_family_policies_masked"):
         return {"param": {"uocCustomerId": a["uocCustomerId"], "userId": userid,
                           "policyStatus": "", "customerId": ""}, "pageSize": 999, "pageNum": 1}
-    if name == "get_family_security": return {"hostCustomerId": a["hostCustomerId"], "customerId": a["customerId"]}
+    if name == "get_family_security": return {"hostCustomerId": a["hostCustomerId"], "customerId": a.get("customerId", "")}
     if name in ("get_renewal_customers", "get_birthday_customers", "get_followup_customers"):
         return {"pageNum": a.get("pageNum", 1), "pageSize": a.get("pageSize", 20),
                 "param": {"initial": a.get("initial", "")}, "sort": ""}

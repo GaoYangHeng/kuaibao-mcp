@@ -52,6 +52,8 @@ mcp-fastbao/
 
 **选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
 
+**get_family_security 关键参数**：`hostCustomerId` 必填，`customerId` 传空串 `""` 才是查全家，传了具体 ID 就只返回那一个人（实测传户主 ID 只回 1 人、传空回 7 人）。要查全家千万不要填 `customerId`。返回的 `relation` 亲属关系由客户建档手工维护，实测错标很多，不能直接拿来画家庭树，需要与保单投保人/被保人关系交叉验证。
+
 完整列表以 `tools/list` 返回为准。
 
 ## 凭据与隐私
