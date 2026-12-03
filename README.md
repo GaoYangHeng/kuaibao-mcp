@@ -4,7 +4,9 @@
 
 关键词：快保、快宝、大童保险、快保信息抓取、客户数据抓取、保单查询、家庭保单、检视报告、接口抓包、逆向分析、MCP Server、保险 Agent。
 
-字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，`roleStr`/`relationType`/`gender`/`certificatesType`/`policyStatus`/`inputSource` 等数字码换成「投保人」「本人」「女」「居民身份证」「有效」「平台自动托管」等中文值，证件号自动附带身份证前 6 位解析出的省/市/区县。不会向外暴露平台内部字段原码。
+字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，有明文证据的码值转成中文（`relation`/`relationType` 按平台字典 `pm.familyRelation` 全表：1本人 2妻子 3丈夫 4儿子 5女儿 6父亲 7母亲…；`inputSource` 按逆向实测 10平台自动/6手动导入/5手动录入；`gender` 1男 2女；`certificatesType` 01居民身份证），证件号自动附带身份证前 6 位解析出的省/市/区县。
+
+**码值翻译的证据原则**：抓包里只有 `pm.familyRelation` 一条字典是明文，其他字典接口都是国密加密、拿不到码表。所以只翻译有明文码表或真实响应能证实的码值；查不到证据的（`roleStr`、`poolType`、`customerLevel`、`criActiveLevel`、`policyStatus` 2-6 等）一律保持原码，不猜中文含义——猜错过一次（`relation` 2 曾错译成「配偶」、实际是「妻子」），不再来第二次。这些字段登记在 `fields.py` 的 `UNVERIFIED_CODE_FIELDS` 里。
 
 ## 免责声明
 
