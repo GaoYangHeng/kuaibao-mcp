@@ -339,7 +339,8 @@ TOOLS = [
         "【用途】保险公司清单（约300家），含公司编码、名称、logo。\n"
         "【触发场景】用户问「平台合作哪些保险公司」「XX 公司简称/编码是什么」时。\n"
         "【前置依赖】需已登录。\n"
-        "【参数】keyword 可选，按公司名/编码包含匹配。不填返回全部约 301 家（约 14 万字符，会撑爆上下文），查具体公司务必带 keyword。\n"
+        "【参数】keyword 可选，模糊匹配公司简称、公司全称、公司编码、拼音首字母。不填返回全部约 301 家（约 14 万字符，会撑爆上下文），查具体公司务必带 keyword。\n"
+        "【模糊规则】子串命中优先；即使输错或不完整，只要输入里有 2 个及以上字符出现在公司信息中即返回（如输「太平洋」「太平洋财险」「财产」「中国太平洋财产」都能找到太平洋财险）。结果按相关度排序。\n"
         "【返回】保险公司列表，字段已中文化。"
     ), "inputSchema": {"type": "object", "properties": {
         "keyword": {"type": "string", "default": "", "description": "按公司名/编码过滤"}}}},
@@ -403,10 +404,11 @@ TOOLS = [
         "【用途】全国行政区划树（省/市/区县），用于解释地址与地区码。\n"
         "【触发场景】用户问某地区码对应哪里、要按地区筛选/核对地址时。\n"
         "【前置依赖】无需登录（公共字典）。\n"
-        "【参数】keyword 按地区名包含匹配（如“成都”），parentId 取某节点的直接下级（如“510000”取四川各市），level 限制下钻层数（1=只要当前层、2=再下一层，不填=完整子树）。三者可组合。\n"
+        "【参数】keyword 按地区名或地区编码包含匹配（如“成都”“510107”），parentId 取某节点的直接下级（如“510000”取四川各市），level 限制下钻层数（1=只要当前层、2=再下一层，不填=完整子树）。三者可组合：parentId 先定范围，keyword 再在该范围内按名称/编码收窄。\n"
         "【返回】行政区划树，节点含名称与编码。\n"
         "【注意】全量约 3429 节点/30 万字符，一次调用会撑爆上下文；查询务必带 keyword 或 parentId+level 收窄，只在需要整份导出时才不传参数。\n"
-        "【示例】查成都市：keyword=成都；查四川省有哪些市：parentId=510000, level=1。"
+        "【数据质量】平台这份字典陈旧且非规范化：简阳市同时挂在成都与资阳下（510185/512081），双流县/郫县/彭山县等已撤建制仍在库，直辖市多一层「市辖区」伪节点（取区县级要用 level=3）。顶层缺澳门特别行政区（820000），keyword=澳门返回空，但国籍字典里有中国澳门——这不是查询错误，是平台数据缺陷。本工具只适合「编码→名称」粗翻译，不能当地址规范化依据。\n"
+        "【示例】查成都市：keyword=成都；按编码反查：keyword=510107；查四川省有哪些市：parentId=510000, level=1；在四川范围内查成都：parentId=510000 + keyword=成都。"
     ), "inputSchema": {"type": "object", "properties": {
         "keyword": {"type": "string", "default": "", "description": "地区名包含匹配"},
         "parentId": {"type": "string", "default": "", "description": "父节点编码，返回其直接下级"},
@@ -558,7 +560,11 @@ ROUTES = {
 MASK_TOOLS = {"get_family_policies", "get_family_policies_masked"}
 
 def _region_nodes(nodes, keyword="", parent_id="", level=0):
-    """在服务端收窄行政区划树，避免 3429 节点全量灌进对话。"""
+    """在服务端收窄行政区划树，避免 3429 节点全量灌进对话。
+
+    parentId 与 keyword 可同时使用：先按 parentId 取直接下级作为搜索范围，
+    再在该范围内按地区名或编码筛 keyword。
+    """
     def limit(items, lv, depth=1):
         out = []
         for n in items:
@@ -574,6 +580,26 @@ def _region_nodes(nodes, keyword="", parent_id="", level=0):
                 out.append(x)
         return out
 
+    kw = str(keyword or "").strip().lower()
+
+    def match(n):
+        return bool(kw) and (kw in str(n.get("name") or "").lower()
+                             or kw in str(n.get("id") or "").lower())
+
+    def pick(items, seen):
+        """递归取命中节点（按名称或编码），按 id 去重，保留原子树。"""
+        hits = []
+        for n in items:
+            if not isinstance(n, dict):
+                continue
+            if match(n) and str(n.get("id")) not in seen:
+                seen.add(str(n.get("id")))
+                hits.append(n)
+            if n.get("child"):
+                hits.extend(pick(n["child"], seen))
+        return hits
+
+    root = nodes
     if parent_id:
         def find(items):
             for n in items:
@@ -585,19 +611,45 @@ def _region_nodes(nodes, keyword="", parent_id="", level=0):
                         return hit
             return None
         node = find(nodes)
-        return limit(node.get("child") or [], level) if node else []
-    if keyword:
-        kw = keyword.lower()
-        hits = []
-        def walk(items):
-            for n in items:
-                if kw in str(n.get("name") or "").lower():
-                    hits.append(n)
-                if n.get("child"):
-                    walk(n["child"])
-        walk(nodes)
-        return limit(hits, level)
-    return limit(nodes, level)
+        if not node:
+            return []
+        root = node.get("child") or []
+    if kw:
+        return limit(pick(root, set()), level)
+    return limit(root, level)
+
+
+def _company_hits(rows, keyword):
+    """公司模糊检索：简称/全称/编码/拼音首字母均可命中。
+
+    规则：子串命中优先；未命中子串时，输入中只要有 2 个及以上字符
+    出现在公司信息里即算命中（如「太平洋财险」「太平洋」「财产」）。
+    返回按相关度降序排列的原记录。
+    """
+    kw = str(keyword or "").strip().lower()
+    if not kw:
+        return list(rows)
+    # 纯字母数字（如公司编码 COM000073）必须精确子串匹配，不能拆成字符，
+    # 否则 C/O/M/0/7/3 会在几乎所有编码里出现，退化为全表命中。
+    ascii_only = not any("\u4e00" <= ch <= "\u9fff" for ch in kw)
+    scored = []
+    for c in rows:
+        parts = [str(c.get(k) or "") for k in ("comName", "comFullName", "comId", "firstPinyin")]
+        blob = " ".join(parts).lower()
+        if kw in blob:
+            score = 2 if any(kw in p.lower() for p in parts) else 1
+        elif ascii_only:
+            score = 0
+        else:
+            chars = [ch for ch in kw if not ch.isspace()]
+            if len(chars) == 1:
+                score = 1 if chars[0] in blob else 0
+            else:
+                score = 1 if sum(1 for ch in chars if ch in blob) >= 2 else 0
+        if score:
+            scored.append((score, sum(1 for ch in kw if ch in blob), c))
+    scored.sort(key=lambda x: (-x[0], -x[1]))
+    return [c for _, _, c in scored]
 
 # raw_request 只读白名单：只放已经逆向并验证为查询类的接口路径。
 # 想加新接口先在这里登记，避免 AI 误调 add/save/update/delete 等写接口。
@@ -1004,11 +1056,9 @@ def call_tool(name, arguments, _raw=False):
     base, path = ROUTES[name]
     result = http_request(base, path, "POST", _body(name, arguments))
     if name == "get_company_list" and not _raw and isinstance(result, dict) and isinstance(result.get("datas"), list):
-        kw = str(arguments.get("keyword") or "").strip().lower()
+        kw = str(arguments.get("keyword") or "").strip()
         if kw:
-            result = dict(result, datas=[c for c in result["datas"]
-                                         if kw in str(c.get("comName") or "").lower()
-                                         or kw in str(c.get("comId") or "").lower()])
+            result = dict(result, datas=_company_hits(result["datas"], kw))
     if name in MASK_TOOLS:
         import sensitive
         result = sensitive.scrub_policy(result)
