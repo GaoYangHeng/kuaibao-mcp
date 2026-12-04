@@ -265,7 +265,8 @@ TOOLS = [
         "【口径差异】实测 get_host_tab_info 与 get_family_policies 的「家庭保单数」是订单级明细（如 28 条，含已失效/到期未续，保单管理状态=3）；本工具返回的是有效托管保单唯一化结果（如 15 条）。做年检、年缴保费、续期排期必须用本工具这一套，别用 28 那套。\n"
         "【重要限制】本接口只返回保费(prem)，不返回任何保额字段。用户问保额/保障缺口请改用 get_family_security；不要把保费当保额算。要家庭成员名单用 get_family_insured，要亲属关系用 get_family_security（本接口的成员列表没有 relation）。\n"
         "【效率】一次调用拿全户主+全部成员的保单，不要先查家庭数再逐个客户查保单。\n"
-        "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。"
+        "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。\n"
+        "【姓名口径】本工具即使脱敏也保留被保险人姓名明文（如「廖益民,李丽」）——业务上需要知道保单属于谁；get_family_policies 则把姓名首字母外全部打码。两者差异是设计如此，不是漏洞。"
     ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}, "masked": {"type": "boolean", "default": True, "description": "是否脱敏，默认 true"}}, "required": ["customerId"]}},
     {"name": "get_renewal_customers", "description": (
@@ -338,32 +339,37 @@ TOOLS = [
         "【用途】保险公司清单（约300家），含公司编码、名称、logo。\n"
         "【触发场景】用户问「平台合作哪些保险公司」「XX 公司简称/编码是什么」时。\n"
         "【前置依赖】需已登录。\n"
-        "【参数】无。\n"
+        "【参数】keyword 可选，按公司名/编码包含匹配。不填返回全部约 301 家（约 14 万字符，会撑爆上下文），查具体公司务必带 keyword。\n"
         "【返回】保险公司列表，字段已中文化。"
-    ), "inputSchema": {"type": "object", "properties": {}}},
+    ), "inputSchema": {"type": "object", "properties": {
+        "keyword": {"type": "string", "default": "", "description": "按公司名/编码过滤"}}}},
     {"name": "get_agent_profile", "description": (
-        "【用途】当前登录销售自己的权限与资质信息：姓名、userId、资格、区域、限制额度、有效期。\n"
+        "【用途】当前登录销售自己的权限与资质信息：姓名、userId、资格、区域、限制额度、授权区间。\n"
         "【触发场景】用户问「我是谁」「我的权限/区域/资格/额度」时。\n"
         "【前置依赖】需已登录；无需参数，身份从凭据自动带入。\n"
-        "【返回】代理人档案对象，字段已中文化。"
+        "【返回】代理人档案对象，字段已中文化。\n"
+        "【注意】返回里的「开始时间/结束时间」是资质首次授权区间（如 2020-09-23 ~ 2020-12-23），不是当前资格有效期；别据此判断资格已过期，是否有效看「是否受限」。"
     ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_customer_pool_stats", "description": (
         "【用途】客户池四类分布统计。\n"
         "【触发场景】问「客户池怎么分」「各类客户多少」时。\n"
         "【前置依赖】需已登录；无参数。\n"
-        "【返回】四类客户池计数列表，字段已中文化。"
+        "【返回】四类客户池计数列表，字段已中文化。\n"
+        "【口径差异】实测四类合计约 799，而客户总数 1331——差额约 532 是未归池客户。四类不是客户全集，别拿它当分布图分母；要看总数/成交/托管用 customer_overview 或 get_star_stats。"
     ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_star_stats", "description": (
         "【用途】星图客户统计：总数、星级、托管、成交/未成交客户数。\n"
-        "【触发场景】问「星图口径有多少客户」「托管/成交客户分布」时。与 customer_overview 口径不同，别混用。\n"
+        "【触发场景】问「有多少客户」「托管/成交客户分布」时。\n"
         "【前置依赖】需已登录；无参数。\n"
-        "【返回】统计对象，字段已中文化。"
+        "【返回】统计对象，字段已中文化。\n"
+        "【口径】实测与 customer_overview 完全一致（总数/成交/未成交/托管四项），两者可互换。注意本工具的「已托管」是全客户口径（约298），get_family_pool_stats 的「已托管已成交+未成交」只含 F200 家庭（约242），两者定义不同，别相加核对。"
     ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_family_pool_stats", "description": (
         "【用途】家庭池统计：F200 客户数、未年检数、已托管已成交/未成交等分组计数。\n"
         "【触发场景】问「家庭池整体情况」「多少家庭没年检」时。\n"
         "【前置依赖】需已登录；无参数。\n"
-        "【返回】统计对象，字段已中文化。"
+        "【返回】统计对象，字段已中文化；每个数字带直达名单链接。\n"
+        "【口径差异】F200 统计基数就是家庭池总数（855/855，一致）；但这里「已托管」只统计 F200 家庭（约242），和 get_star_stats 的全客户已托管（约298）不是同一定义，差额约 56，不要互相校验。"
     ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_visitor_stats", "description": (
         "【用途】访客统计：总访客数、今日新增、已绑定客户数。\n"
@@ -380,11 +386,11 @@ TOOLS = [
     ), "inputSchema": {"type": "object", "properties": {
         "mainCustomerId": {"type": "string"}, "opportunityType": {"type": "integer", "default": 1}}, "required": ["mainCustomerId"]}},
     {"name": "get_report_config", "description": (
-        "【用途】检视报告配置：分区ID、年度保费统计口径、是否显示智能助手，以及是否允许做风险计算。\n"
-        "【触发场景】准备分析保障缺口、需要知道报告口径时；只读，不生成报告。\n"
+        "【用途】检视报告基础配置：分区ID、户主ID、一年期类型、是否显示智能助手。\n"
+        "【触发场景】生成检视报告前确认基础配置；只读，不生成报告。\n"
         "【前置依赖】需已登录；hostCustomerId 为户主 customerId。\n"
         "【参数】hostCustomerId 必填。\n"
-        "【返回】配置对象与风险计算开关，字段已中文化。"
+        "【返回】实测只有 4 个字段：分区ID、户主ID、一年期类型、显示助手标记；不含年度保费统计口径，也不含风险计算开关——别指望从这里拿到缺口计算配置。"
     ), "inputSchema": {"type": "object", "properties": {
         "hostCustomerId": {"type": "string"}}, "required": ["hostCustomerId"]}},
     {"name": "get_report_styles", "description": (
@@ -396,14 +402,21 @@ TOOLS = [
     {"name": "get_region_list", "description": (
         "【用途】全国行政区划树（省/市/区县），用于解释地址与地区码。\n"
         "【触发场景】用户问某地区码对应哪里、要按地区筛选/核对地址时。\n"
-        "【前置依赖】无需登录（公共字典）。无参数。\n"
-        "【返回】行政区划树，节点含名称与编码。"
-    ), "inputSchema": {"type": "object", "properties": {}}},
+        "【前置依赖】无需登录（公共字典）。\n"
+        "【参数】keyword 按地区名包含匹配（如“成都”），parentId 取某节点的直接下级（如“510000”取四川各市），level 限制下钻层数（1=只要当前层、2=再下一层，不填=完整子树）。三者可组合。\n"
+        "【返回】行政区划树，节点含名称与编码。\n"
+        "【注意】全量约 3429 节点/30 万字符，一次调用会撑爆上下文；查询务必带 keyword 或 parentId+level 收窄，只在需要整份导出时才不传参数。\n"
+        "【示例】查成都市：keyword=成都；查四川省有哪些市：parentId=510000, level=1。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "keyword": {"type": "string", "default": "", "description": "地区名包含匹配"},
+        "parentId": {"type": "string", "default": "", "description": "父节点编码，返回其直接下级"},
+        "level": {"type": "integer", "default": 0, "description": "限制返回层级，0=完整子树"}}}},
     {"name": "get_nationality_list", "description": (
         "【用途】国籍/地区字典（含中国香港、中国澳门、中国台湾）。\n"
         "【触发场景】客户建档国籍码需要翻译时。\n"
         "【前置依赖】无需登录（公共字典）。无参数。\n"
-        "【返回】国籍列表，字段已中文化。"
+        "【返回】国籍列表，字段已中文化。\n"
+        "【重要】字段「中文名称」(nameCn) 混有英文原名（如 Australia、Afghanistan），真正可用的中文在「显示名称」(showCn)（澳大利亚、阿富汗）。建档翻译必须取「显示名称」，别取「中文名称」。"
     ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "raw_request", "description": (
         "【用途】只读逃生舱：直接调用已登记为查询类的内部接口（pm/uoc/pv/ucs/mpls）。只能读，不能写。\n"
@@ -543,6 +556,48 @@ ROUTES = {
 # 返回前必须脱敏的工具（明文不出进程）
 # get_family_policies 历史上返回明文证件/手机号，保留工具名兼容但强制走脱敏管线。
 MASK_TOOLS = {"get_family_policies", "get_family_policies_masked"}
+
+def _region_nodes(nodes, keyword="", parent_id="", level=0):
+    """在服务端收窄行政区划树，避免 3429 节点全量灌进对话。"""
+    def limit(items, lv, depth=1):
+        out = []
+        for n in items:
+            if not isinstance(n, dict):
+                out.append(n)
+                continue
+            if lv and depth >= lv:
+                out.append({k: v for k, v in n.items() if k != "child"})
+            else:
+                x = dict(n)
+                if "child" in n:
+                    x["child"] = limit(n["child"] or [], lv, depth + 1)
+                out.append(x)
+        return out
+
+    if parent_id:
+        def find(items):
+            for n in items:
+                if str(n.get("id")) == str(parent_id):
+                    return n
+                if n.get("child"):
+                    hit = find(n["child"])
+                    if hit:
+                        return hit
+            return None
+        node = find(nodes)
+        return limit(node.get("child") or [], level) if node else []
+    if keyword:
+        kw = keyword.lower()
+        hits = []
+        def walk(items):
+            for n in items:
+                if kw in str(n.get("name") or "").lower():
+                    hits.append(n)
+                if n.get("child"):
+                    walk(n["child"])
+        walk(nodes)
+        return limit(hits, level)
+    return limit(nodes, level)
 
 # raw_request 只读白名单：只放已经逆向并验证为查询类的接口路径。
 # 想加新接口先在这里登记，避免 AI 误调 add/save/update/delete 等写接口。
@@ -911,6 +966,11 @@ def call_tool(name, arguments, _raw=False):
     if name in ("get_region_list", "get_nationality_list"):
         path = "/noauth/region/list" if name == "get_region_list" else "/noauth/nationality/list"
         result = http_request("ucs", path, "POST", {"tenantId": DEFAULT_TENANT_ID}, noauth=True)
+        if name == "get_region_list" and not _raw and isinstance(result, dict) and isinstance(result.get("datas"), list):
+            kw = str(arguments.get("keyword") or "").strip()
+            pid = str(arguments.get("parentId") or "").strip()
+            lv = _as_int(arguments.get("level"), 0)
+            result = dict(result, datas=_region_nodes(result["datas"], kw, pid, lv))
         return result if _raw else _decode(result)
     if name == "get_host_policies":
         cid = arguments.get("customerId")
@@ -943,6 +1003,12 @@ def call_tool(name, arguments, _raw=False):
         return {"error": "未知工具: %s" % name}
     base, path = ROUTES[name]
     result = http_request(base, path, "POST", _body(name, arguments))
+    if name == "get_company_list" and not _raw and isinstance(result, dict) and isinstance(result.get("datas"), list):
+        kw = str(arguments.get("keyword") or "").strip().lower()
+        if kw:
+            result = dict(result, datas=[c for c in result["datas"]
+                                         if kw in str(c.get("comName") or "").lower()
+                                         or kw in str(c.get("comId") or "").lower()])
     if name in MASK_TOOLS:
         import sensitive
         result = sensitive.scrub_policy(result)

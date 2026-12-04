@@ -34,7 +34,13 @@ ID_FIELDS = {"insurerCardNo", "insuredCardNo", "certificatesNum", "idCard", "car
 PHONE_FIELDS = {"insurerPhone", "insuredPhone", "phoneNumber", "phone", "mobile"}
 
 # 对账用内部单号，不是个人敏感信息，脱敏后会无法与保险公司核对。
-KEEP_FIELDS = {"printNo", "policyNo", "orderId"}
+KEEP_FIELDS = {"printNo", "policyNo", "orderId", "打印号", "保单号", "订单号"}
+
+_SEP = re.compile(r"([,，;；])")
+def _mask_each(value, fn):
+    """逗号拼接的多人字段逐项脱敏，避免合并成一整串星号。"""
+    parts = _SEP.split(value)
+    return "".join(p if _SEP.fullmatch(p) else fn(p) for p in parts)
 
 def scrub_policy(obj):
     """保单明细定向脱敏：姓名/证件号/手机号。明文不出进程。"""
@@ -44,11 +50,11 @@ def scrub_policy(obj):
             if k in KEEP_FIELDS:
                 out[k] = v
             elif k in NAME_FIELDS and isinstance(v, str) and v:
-                out[k] = v[0] + "*" * (len(v) - 1) if len(v) > 1 else "*"
+                out[k] = _mask_each(v, lambda s: s[0] + "*" * (len(s) - 1) if len(s) > 1 else "*")
             elif k in ID_FIELDS and isinstance(v, str) and v:
-                out[k] = mask(v, 3)
+                out[k] = _mask_each(v, lambda s: mask(s, 3))
             elif k in PHONE_FIELDS and isinstance(v, str) and v:
-                out[k] = mask(v, 3)
+                out[k] = _mask_each(v, lambda s: mask(s, 3))
             else:
                 out[k] = scrub_policy(v)
         return out
@@ -61,6 +67,8 @@ def find_sensitive(obj, path=""):
     out = []
     if isinstance(obj, dict):
         for k, v in obj.items():
+            if k in KEEP_FIELDS:  # 打印号/保单号末 11 位常误命中手机号正则
+                continue
             out += find_sensitive(v, path + "." + k)
     elif isinstance(obj, (list, tuple)):
         for i, v in enumerate(obj[:20]):
