@@ -11,6 +11,7 @@
 
 纯标准库，零第三方依赖。所有函数都不改原始入参。
 """
+import re
 
 # ---------------------------------------------------------------------------
 # 字段名 -> 中文名称
@@ -178,6 +179,50 @@ FIELD_NAMES = {
     "primaryInsuranceCode": "主险编码", "primaryInsuranceName": "主险名称",
     "secondaryInsuranceCode": "附加险编码", "secondaryInsuranceName": "附加险名称",
     "forSale": "是否可售", "accountType": "账户类型",
+    # 实调补充：客户总览/画像/服务记录/托管保单/产品库
+    "activeDistribution": "活跃分布", "criCount": "CRI客户数",
+    "highActiveRatio": "高活跃占比", "midActiveRatio": "中活跃占比",
+    "lowActiveRatio": "低活跃占比", "monthEndCustomerCountList": "月末客户数列表",
+    "coreLabels": "核心标签", "riskLabels": "风险标签", "businessLabels": "业务标签",
+    "familyLabels": "家庭标签", "financeLabels": "财务标签",
+    "longTermInterestLabels": "长期利益标签", "suggestion": "建议",
+    "searchCount": "是否统计总数", "hostCreatTime": "托管创建时间",
+    "createHostTime": "创建托管时间", "lastViewTime": "最近查看时间",
+    "yearPayPremium": "年缴保费", "educationLevel": "学历",
+    "maritalStatus": "婚姻状况", "introCustomerId": "介绍人客户ID",
+    "introCustomerName": "介绍人姓名", "labelListStr": "标签列表文本",
+    "company": "公司", "position": "职位",
+    "allowShare": "是否允许分享", "businessTypeDes": "业务类型描述",
+    "buttonName": "按钮名称", "connectDuration": "连接时长",
+    "defineType": "定义类型", "id": "记录ID", "itemName": "项目名称",
+    "lastTime": "最近时间", "progressDes": "进度描述",
+    "progressType": "进度类型", "projectType": "项目类型",
+    "sid": "服务记录ID", "stId": "服务模板ID", "sort": "排序",
+    "svEndTime": "服务结束时间", "svStartTime": "服务开始时间",
+    "svProjectName": "服务项目名", "svTagList": "服务标签列表",
+    "title": "标题", "type": "类型", "updateType": "更新类型",
+    "content": "内容", "contents": "内容列表",
+    "aplsProductCode": "APLS产品编码", "claimAllowanceTag": "理赔津贴标记",
+    "containLegalBeneficiary": "是否含法定受益人", "convertTag": "转换标记",
+    "coverYearsFlag": "保障年期标记", "currency": "币种",
+    "effectiveDate": "生效日期", "estimatedPremium": "预估保费",
+    "exemptionFlag": "豁免标记", "extendsOrRecursionFlag": "延展或递归标记",
+    "guaranteePeriodType": "保障期间类型", "hostPolicyIds": "托管保单ID列表",
+    "hostingDate": "托管日期", "insuranceNumber": "被保人数",
+    "insureId": "投保人ID", "insuredPhone": "被保人手机号",
+    "is1np": "是否1NP保单", "tchLevel": "等级", "tchActiveStatus": "活跃状态",
+    "lapDate": "下次缴费日期", "liabs": "保障责任", "liabsType": "责任类型",
+    "notStandardFlag": "非标体标记", "operateRiskName2": "险种分类名称2",
+    "payEndStatus": "缴费期满状态", "payYears": "缴费年限",
+    "pid": "产品主键", "preferentialClaim": "优选理赔标记",
+    "riskCode": "风险代码", "riskName": "风险名称", "riskType": "风险类型",
+    "staPremium": "标准保费", "v1Value": "扩展数值1", "v2Value": "扩展数值2",
+    "v3Value": "扩展数值3", "beneficiaryList": "受益人列表",
+    "companyCodes": "保险公司编码列表", "allowPreservation": "是否允许保全",
+    "activityLabelPath": "活动标签图片地址", "beforeStatusText": "变更前状态描述",
+    "presaleMsg": "售前提示", "productImgPaths": "产品图片地址列表",
+    "productMinImgPath": "产品缩略图地址", "sourceId": "来源产品ID",
+    "sourceName": "来源产品名称", "suggest": "建议", "wechatAuthUrl": "微信授权链接",
 }
 
 # ---------------------------------------------------------------------------
@@ -198,9 +243,8 @@ RELATION_CN = {"1": "本人", "2": "妻子", "3": "丈夫", "4": "儿子", "5": 
 _RELATION_BOTH = dict(RELATION_CN)
 _RELATION_BOTH.update({int(k): v for k, v in RELATION_CN.items()})
 
-# 原则：只写有明文证据的映射。抓包里除 pm.familyRelation 外的字典接口都是国密加密的，
-# 没有明文码表可核。查不到证据的码值一律保持原样（不做中文猜测），
-# 避免像之前把 relation 2 错译成「配偶」（实际是「妻子」）、inputSource 10 错译成未知。
+# 原则：只写有明文证据的映射。码表来自 pm(74)/uoc(82)/mpls(16) 的 dics + dicItems；
+# 查不到字典的码值不猜中文，输出时带「字段名码」标记供人工核对。
 VALUE_MAPS = {
     # 布尔/标记类：Y/N 与 0/1 在真实响应里语义明确
     "starFlag": BOOL_CN, "isStarred": BOOL_CN,
@@ -215,6 +259,10 @@ VALUE_MAPS = {
     "isPayment": BOOL_CN, "isLongTimeNoContact": BOOL_CN, "latestFlag": BOOL_CN,
     "mergeFlag": BOOL_CN, "healthFlag": BOOL_CN, "healthHostFlag": BOOL_CN,
     "forSale": BOOL_CN, "online": BOOL_CN, "isLongAndOnline": BOOL_CN,
+    "allowPreservation": BOOL_CN, "allowShare": BOOL_CN,
+    "containLegalBeneficiary": BOOL_CN, "exemptionFlag": BOOL_CN,
+    "notStandardFlag": BOOL_CN, "preferentialClaim": BOOL_CN,
+    "convertTag": BOOL_CN, "claimAllowanceTag": BOOL_CN,
     # 有 hostTime 对照：1=已托管，0=未托管；交易状态有 traded 字段对照
     "hostingStatus": {"0": "未托管", "1": "已托管", 0: "未托管", 1: "已托管"},
     "transactionStatus": {"0": "未成交", "1": "已成交", 0: "未成交", 1: "已成交"},
@@ -225,34 +273,73 @@ VALUE_MAPS = {
 
 # 平台租户字典：从 dics + dicItems 实拉，逐项照抄，不猜码值。
 try:
-    from dict_maps import VALUE_MAPS as _PLATFORM_DICT_MAPS
+    from dict_maps import (VALUE_MAPS as _PLATFORM_DICT_MAPS,
+                           UOC_VALUE_MAPS as _UOC_DICT_MAPS,
+                           PRODUCT_VALUE_MAPS as _PRODUCT_DICT_MAPS)
     VALUE_MAPS.update(_PLATFORM_DICT_MAPS)
+    UOC_VALUE_MAPS = {k: dict(v) for k, v in _UOC_DICT_MAPS.items()}
+    PRODUCT_VALUE_MAPS = {k: dict(v) for k, v in _PRODUCT_DICT_MAPS.items()}
 except Exception:
-    pass
+    UOC_VALUE_MAPS = {}
+    PRODUCT_VALUE_MAPS = {"gender": {"F": "女性专属", "M": "男性专属", "FM": "男女均可"}}
 
 # getFamilySecurity 的真实响应用 F/M 表示性别，字典只有 1/2，按实测补上。
 for _k in ("gender", "customerSex", "selfGender"):
     VALUE_MAPS.setdefault(_k, {}).update({"M": "男", "F": "女"})
 
-# 接口间码值不同：pageFilter/pageForView 的历史记录用 10/6/5，
-# get_host_policies 实测用 10/8/0。各自在 server.py 里按工具覆盖，不共用一套。
-HOST_INPUT_SOURCE = {"10": "平台自动托管", "8": "手动导入托管", "0": "手动录入托管",
-                     10: "平台自动托管", 8: "手动导入托管", 0: "手动录入托管"}
+# uoc.dic.relation.detail 比 pm.familyRelation 多 27=同车主。
+VALUE_MAPS.setdefault("relation", {}).update({"27": "同车主", 27: "同车主"})
+
+# uoc.dic.self.insurance 比通用布尔多 M/R/E；不能改 BOOL_CN 本体，按字段复制。
+for _k in ("agentSelfInsurance", "agentSelfInsurancePack"):
+    VALUE_MAPS[_k] = dict(VALUE_MAPS.get(_k) or BOOL_CN)
+    VALUE_MAPS[_k].update({"M": "互保件", "R": "亲属自保件", "E": "亲属互保件"})
+
+# 同名字段跨接口口径不同：托管来源实测 10=平台自动、6=手动导入、5=手动录入，
+# pageForView 另见 8/0，9 暂无明文码表，按「未确认」中文输出，不裸码。
+HOST_INPUT_SOURCE = {"10": "平台自动托管", "6": "手动导入", "5": "手动录入",
+                     "8": "手动导入托管", "0": "手动录入托管", "9": "未确认托管来源（9）",
+                     10: "平台自动托管", 6: "手动导入", 5: "手动录入",
+                     8: "手动导入托管", 0: "手动录入托管", 9: "未确认托管来源（9）"}
 HISTORY_INPUT_SOURCE = {"10": "平台自动托管", "6": "手动导入", "5": "手动录入",
                         10: "平台自动托管", 6: "手动导入", 5: "手动录入"}
 # 默认兜底：两个接口出现过的码值都认识，避免任何工具漏出裸码。
 VALUE_MAPS["inputSource"] = dict(HOST_INPUT_SOURCE)
-VALUE_MAPS["inputSource"].update({"6": "手动导入", "5": "手动录入", 6: "手动导入", 5: "手动录入"})
+
+# uoc.guarantee.period 明文只有 02/03/04；实调另见 0/1，无字典，按未确认中文输出。
+VALUE_MAPS.setdefault("guaranteePeriodType", {}).update({
+    "0": "未确认保障期间类型（0）", "1": "未确认保障期间类型（1）",
+    0: "未确认保障期间类型（0）", 1: "未确认保障期间类型（1）",
+})
+
+# 客户侧 channelSource 会返回 "0"，uoc 字典只有 1-11，按未确认中文输出。
+VALUE_MAPS.setdefault("channelSource", {}).update({"0": "未确认渠道来源（0）", 0: "未确认渠道来源（0）"})
+
+# 风险等级无明文租户字典；BASE/HIGH/MIDDLE 按英文原义译中文，不冒充平台字典。
+VALUE_MAPS.setdefault("riskType", {}).update({
+    "BASE": "基础风险", "MIDDLE": "中等风险", "HIGH": "高风险",
+    "0": "未确认风险类型（0）", 0: "未确认风险类型（0）",
+})
+
+# 别名字段沿用同一码表，避免 educationLevel 等漏码。
+VALUE_MAPS.setdefault("educationLevel", VALUE_MAPS.get("education", {}))
+
+# server.py 按工具传入的覆盖表：统一订单口径 / 产品库口径。
+UOC_OVERRIDES = dict(UOC_VALUE_MAPS)
+UOC_OVERRIDES["guaranteePeriodType"] = dict(VALUE_MAPS["guaranteePeriodType"])
+UOC_OVERRIDES["channelSource"] = dict(VALUE_MAPS["channelSource"])
+UOC_OVERRIDES["riskType"] = dict(VALUE_MAPS["riskType"])
+PRODUCT_OVERRIDES = dict(PRODUCT_VALUE_MAPS)
 
 # 已识别为枚举/内部码、但没有明文码表的字段。这些字段的值保持原样输出，
 # 不猜测中文含义；在此登记便于调用方知道它们是码而不是自由文本。
 UNVERIFIED_CODE_FIELDS = {
     "labelType", "labelBy", "poolType", "customerLevel", "criActiveLevel",
     "membershipLevel", "membershipActiveStatus", "tradedIntentionLevel",
-    "bizType", "businessType", "orderSource", "guaranteeType", "pmStatus",
-    "outlierType", "receiveFlag", "customerSource", "channelSource",
+    "bizType", "businessType", "guaranteeType", "pmStatus",
+    "outlierType", "receiveFlag", "customerSource",
     "moduleType", "moduleGroup", "servicePlan", "serviceProgress",
-    "surrenderStatus", "roleStr", "criActiveStatus", "inputSource",
+    "surrenderStatus", "criActiveStatus",
 }
 
 # 纯内部控制字段，对用户无业务含义，输出时直接丢弃，
@@ -468,6 +555,13 @@ def decode_value(field, value, overrides=None):
     return value
 
 
+_YM_RE = re.compile(r"^(20\d{2})(0[1-9]|1[0-2])$")
+
+def dynamic_field_name(key):
+    """客户总览里的 202607 这类月份键 -> 2026年7月客户数。"""
+    m = _YM_RE.match(str(key))
+    return "%s年%d月客户数" % (m.group(1), int(m.group(2))) if m else None
+
 CARD_FIELDS = {"insurerCardNo", "insuredCardNo", "certificatesNum", "idCardNo", "idCard", "cardNo"}
 AREA_FIELDS = {"belongToAreaCenterCode", "belongToLegalCode", "belongToCompanyCode",
                "belongToTradingCenterCode", "belongToSalesCenterCode"}
@@ -481,7 +575,7 @@ def decode_record(record, deep=True, overrides=None):
     for key, value in record.items():
         if key in DROP_FIELDS:
             continue
-        name = FIELD_NAMES.get(key, key)
+        name = dynamic_field_name(key) or FIELD_NAMES.get(key, key)
         if deep and isinstance(value, dict):
             decoded = decode_record(value, True, overrides)
         elif deep and isinstance(value, list):

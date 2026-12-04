@@ -4,11 +4,11 @@
 
 关键词：快保、快宝、大童保险、快保信息抓取、客户数据抓取、保单查询、家庭保单、检视报告、接口抓包、逆向分析、MCP Server、保险 Agent。
 
-字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，码值按平台租户字典翻译成中文，证件号自动附带身份证前 6 位解析出的省/市/区县。
+字段中文化：所有业务工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，码值按平台租户字典翻译成中文，证件号自动附带身份证前 6 位解析出的省/市/区县，客户总览的 `202607` 这类月份键显示为「2026年7月客户数」。登录/状态类工具保留 `logged_in`、`ok` 等协议字段，不属于业务数据字段。
 
-**码表来源**：2026-12-04 从 `/gateway/kbc-pm/api/noauth/tenant/dics` + `dicItems` 实拉了 74 个平台字典（ucs 侧 17 个与通用字典一致），逐项照抄生成 `mcp-fastbao/dict_maps.py`，不再靠猜。覆盖 `relation`/`relationType`（`pm.familyRelation` 全表 27 项）、`policyType`（1互联网保险 2寿险）、`policyStatus`、`policySource`、`imageState`、`checkStatus`、`inputMode`、`certificatesType`、`gender` 等 95 个字段。之前猜错的关系码（`relation` 2 写成配偶、实际妻子）已按字典改正。
+**码表来源**：2026-12-04 从 pm（74 个）、uoc（82 个）、mpls（16 个）三个服务的 `/noauth/tenant/dics` + `dicItems` 实拉明文字典，逐项照抄生成 `mcp-fastbao/dict_maps.py`，不再靠猜。覆盖 `relation`/`relationType`、`policyType`、`policyStatus`、`policySource`、`imageState`、`checkStatus`、`inputMode`、`certificatesType`、`gender`、`roleStr`、`orderType`、`orderStatus` 等字段。uoc 与 pm 同名字段但码值不同的（如 `orderType`、`policyStatus`、`orderSource`）放在 `UOC_VALUE_MAPS`，只由家庭保单/托管保单工具覆盖使用，不污染客户工具。产品库 `gender=F/M/FM` 来自实拉产品，按女性专属/男性专属/男女均可显示。
 
-**证据原则**：只有字典能查到的码值才翻译；查不到字典的（`roleStr`、`poolType`、`customerLevel`、`criActiveLevel` 等）保持原码，登记在 `fields.py` 的 `UNVERIFIED_CODE_FIELDS`。`inputSource` 跨接口码值不同：`get_host_policies` 用 10/8/0（平台自动/手动导入/手动录入），历史 pageForView 用 10/6/5，代码按工具分别覆盖，不会串用。纯内部控制字段 `dataType` 无业务含义，直接不输出。
+**证据原则**：只有字典能查到的码值才翻译；查不到字典的（`poolType`、`customerLevel`、`criActiveLevel` 等）保持原码并登记在 `fields.py` 的 `UNVERIFIED_CODE_FIELDS`。`inputSource` 实测 10=平台自动、6=手动导入、5=手动录入，另见 8/0；9 暂无明文码表，统一显示「未确认托管来源（9）」，不裸码。`guaranteePeriodType` 的 0/1 同理按未确认中文显示。纯内部控制字段 `dataType` 无业务含义，直接不输出。
 
 ## 免责声明
 

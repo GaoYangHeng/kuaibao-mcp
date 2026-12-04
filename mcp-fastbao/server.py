@@ -96,7 +96,7 @@ BASES = {
     "mpls": HOST + "/kbc-mpls/api",
 }
 
-SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.2.0"}
+SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.2.1"}
 
 # 不用系统代理（环境里残留的 127.0.0.1:40000 会害死直连）
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -249,7 +249,7 @@ TOOLS = [
         "【触发场景】**查保单的默认首选工具**。用户说「查某人名下保单」「托管保单」「所有保单」「家庭保单」「保单明细」时都用这个，不要用 get_family_policies（那个只查家庭池、会漏手动托管）。除非用户明确说「只看家庭池/平台自动同步的」，否则一律走全量。\n"
         "【前置依赖】需已登录；需 customerId（户主），从 list_customers 结果里取；工具内部自动先取家庭成员ID再拉全量。\n"
         "【参数】customerId 必填（户主）；masked 是否脱敏，默认 true，保持默认即可。\n"
-        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；证件地区显示中文。\n"
+        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；证件地区显示中文。「托管来源」：10=平台自动、6=手动导入、5=手动录入，另见 8/0，9 暂无字典统一显示为「未确认托管来源（9）」。\n"
         "【重要限制】本接口只返回保费(prem)，不返回任何保额字段。用户问保额/保障缺口请改用 get_family_security；不要把保费当保额算。要家庭成员名单用 get_family_insured，要亲属关系用 get_family_security（本接口的成员列表没有 relation）。\n"
         "【效率】一次调用拿全户主+全部成员的保单，不要先查家庭数再逐个客户查保单。\n"
         "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。"
@@ -304,14 +304,14 @@ TOOLS = [
         "pageNum": {"type": "integer", "default": 1},
         "pageSize": {"type": "integer", "default": 20}}}},
     {"name": "raw_request", "description": (
-        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs）。此工具已实现并可用。\n"
+        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs/mpls）。此工具已实现并可用。\n"
         "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时；不要为了「看看有没有数据」乱试路径。\n"
         "【前置依赖】需已登录；必须清楚目标接口路径与参数，否则会报业务错误。\n"
-        "【参数】base 选 pm/uoc/pv/ucs；path 相对路径如“/crm/customer/getBaseInfo”；method 为 GET 或 POST(默认POST)；params 请求体或查询参数对象。\n"
+        "【参数】base 选 pm/uoc/pv/ucs/mpls；path 相对路径如“/crm/customer/getBaseInfo”；method 为 GET 或 POST(默认POST)；params 请求体或查询参数对象。\n"
         "【返回】接口原始返回（字段已中文化，但不走专用工具的脱敏管线；含敏感信息时 Agent 必须自行脱敏后再输出）。\n"
         "【注意】这是底层工具，用错 path 或参数会返回业务错误；优先用上面已封装的专用工具。"
     ), "inputSchema": {"type": "object", "properties": {
-        "base": {"type": "string", "enum": ["pm", "uoc", "pv", "ucs"]}, "path": {"type": "string"},
+        "base": {"type": "string", "enum": ["pm", "uoc", "pv", "ucs", "mpls"]}, "path": {"type": "string"},
         "method": {"type": "string", "enum": ["GET", "POST"], "default": "POST"},
         "params": {"type": "object", "default": {}}}, "required": ["base", "path"]}},
     {"name": "prepare_login", "description": (
@@ -630,7 +630,7 @@ def call_tool(name, arguments, _raw=False):
         path = str(arguments.get("path", "")).strip()
         method = str(arguments.get("method", "POST") or "POST").upper()
         if base not in BASES:
-            return {"error": "base 必须是 pm/uoc/pv/ucs 之一"}
+            return {"error": "base 必须是 pm/uoc/pv/ucs/mpls 之一"}
         if not path:
             return {"error": "缺少 path"}
         if method not in ("GET", "POST"):
@@ -679,7 +679,14 @@ def call_tool(name, arguments, _raw=False):
                     return kw in text
                 datas["list"] = [x for x in datas["list"] if _hit(x)]
                 datas["total"] = len(datas["list"])
-        return result if _raw else _decode(result)
+        if _raw:
+            return result
+        try:
+            import fields
+            ov = dict(fields.PRODUCT_OVERRIDES)
+        except Exception:
+            ov = None
+        return _decode(result, ov)
     if name == "get_host_policies":
         cid = arguments.get("customerId")
         if not cid:
@@ -698,10 +705,12 @@ def call_tool(name, arguments, _raw=False):
         if arguments.get("masked", True) and isinstance(result, dict):
             import sensitive
             result = sensitive.scrub_policy(result)
-        # 本接口的 inputSource 实测为 10/8/0，和 pageForView 历史记录的 10/6/5 不同，单独覆盖。
+        # 本接口是统一订单口径：orderType/orderStatus/orderSource/policyStatus 用 uoc 字典；
+        # inputSource 实测 10=平台自动、6=手动导入、5=手动录入，另见 8/0，9 暂无字典按未确认输出。
         try:
             import fields
-            ov = {"inputSource": fields.HOST_INPUT_SOURCE}
+            ov = dict(fields.UOC_OVERRIDES)
+            ov["inputSource"] = fields.HOST_INPUT_SOURCE
         except Exception:
             ov = None
         return result if _raw else _decode(result, ov)
@@ -713,10 +722,11 @@ def call_tool(name, arguments, _raw=False):
         import sensitive
         result = sensitive.scrub_policy(result)
     ov = None
-    if name in ("get_family_policies", "get_family_policies_masked"):
+    if name in ("get_family_policies", "get_family_policies_masked", "get_family_insured"):
         try:
             import fields
-            ov = {"inputSource": fields.HOST_INPUT_SOURCE}
+            ov = dict(fields.UOC_OVERRIDES)
+            ov["inputSource"] = fields.HOST_INPUT_SOURCE
         except Exception:
             ov = None
     if isinstance(result, dict) and "resp_code" in result:
