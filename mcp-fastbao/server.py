@@ -339,9 +339,10 @@ TOOLS = [
         "【用途】保险公司清单（约300家），含公司编码、名称、logo。\n"
         "【触发场景】用户问「平台合作哪些保险公司」「XX 公司简称/编码是什么」时。\n"
         "【前置依赖】需已登录。\n"
-        "【参数】keyword 可选，模糊匹配公司简称、公司全称、公司编码、拼音首字母。不填返回全部约 301 家（约 14 万字符，会撑爆上下文），查具体公司务必带 keyword。\n"
-        "【模糊规则】子串命中优先；即使输错或不完整，只要输入里有 2 个及以上字符出现在公司信息中即返回（如输「太平洋」「太平洋财险」「财产」「中国太平洋财产」都能找到太平洋财险）。结果按相关度排序。\n"
-        "【返回】保险公司列表，字段已中文化。"
+        "【参数】keyword 可选，匹配公司简称、公司全称、公司编码、拼音首字母。不填返回全部约 301 家（约 14 万字符，会撑爆上下文），查具体公司务必带 keyword。\n"
+        "【匹配规则】先做子串匹配（简称→全称→编码→拼音首字母），只要有子串命中就只返回这些，按字段优先级排序；完全没有子串命中时才按字符共现比例≥60%找相近结果，并提示「未精确匹配，请核对」。最多返回 20 家，超出会截断并提示补关键词。例：「太平洋」「太平洋财险」「财产」「中国太平洋财产」都能命中太平洋财险。\n"
+        "【拼音限制】拼音字段只是单个首字母（如 T），不支持全拼；输「taiping」查不到，用「T」可查；编码（COM 开头）必须精确。\n"
+        "【返回】保险公司列表，字段已中文化；命中不精确或结果被截断时附带「检索提示」。"
     ), "inputSchema": {"type": "object", "properties": {
         "keyword": {"type": "string", "default": "", "description": "按公司名/编码过滤"}}}},
     {"name": "get_agent_profile", "description": (
@@ -619,37 +620,87 @@ def _region_nodes(nodes, keyword="", parent_id="", level=0):
     return limit(root, level)
 
 
-def _company_hits(rows, keyword):
-    """公司模糊检索：简称/全称/编码/拼音首字母均可命中。
+COMPANY_HIT_LIMIT = 20  # 任何关键词最多返回 20 家，防止 8 万字符落盘
 
-    规则：子串命中优先；未命中子串时，输入中只要有 2 个及以上字符
-    出现在公司信息里即算命中（如「太平洋财险」「太平洋」「财产」）。
-    返回按相关度降序排列的原记录。
+def _company_hits(rows, keyword):
+    """公司检索：简称/全称/编码/拼音首字母。
+
+    三条规则（按优先级）：
+    1. 子串命中优先——只要有任意记录子串命中，就只返回这些，绝不叠加兜底；
+    2. 兜底仅在 0 子串命中时启用，要求输入字符共现比例 ≥ 0.6（避免凑字噪音）；
+    3. 无条件截断到 COMPANY_HIT_LIMIT 家，截断时给出提示。
+    返回 (命中记录列表, 提示字符串)。
     """
     kw = str(keyword or "").strip().lower()
     if not kw:
-        return list(rows)
-    # 纯字母数字（如公司编码 COM000073）必须精确子串匹配，不能拆成字符，
-    # 否则 C/O/M/0/7/3 会在几乎所有编码里出现，退化为全表命中。
+        return list(rows), ""
+    fields = ("comName", "comFullName", "comId", "firstPinyin")
+    rank_of = {"comName": 0, "comFullName": 1, "comId": 2, "firstPinyin": 3}
+
+    def parts(c):
+        return [str(c.get(k) or "") for k in fields]
+
+    # 1) 子串命中；简称命中排最前，其次全称、编码、拼音。
+    subs = []
+    for idx, c in enumerate(rows):
+        best_rank, best_cover = None, 0.0
+        for i, p in enumerate(parts(c)):
+            if kw in p.lower():
+                rank = rank_of[fields[i]]
+                cover = len(kw) / max(len(p), 1)  # 关键词占字段比例，越大越贴切
+                if best_rank is None or rank < best_rank or (rank == best_rank and cover > best_cover):
+                    best_rank, best_cover = rank, cover
+        if best_rank is not None:
+            subs.append((best_rank, best_cover, idx, c))
+    if subs:
+        subs.sort(key=lambda x: (x[0], -x[1], x[2]))
+        hits = [c for _, _, _, c in subs]
+        note = ""
+        if len(hits) > COMPANY_HIT_LIMIT:
+            note = "精确匹配 %d 家，仅显示前 %d 家；请补充关键词缩小范围。" % (len(hits), COMPANY_HIT_LIMIT)
+            hits = hits[:COMPANY_HIT_LIMIT]
+        return hits, note
+
+    # 2) 兜底：纯字母数字（编码/全拼）不凑字，避免 COM000073 拆成 C/O/M 全表命中。
     ascii_only = not any("\u4e00" <= ch <= "\u9fff" for ch in kw)
-    scored = []
-    for c in rows:
-        parts = [str(c.get(k) or "") for k in ("comName", "comFullName", "comId", "firstPinyin")]
-        blob = " ".join(parts).lower()
-        if kw in blob:
-            score = 2 if any(kw in p.lower() for p in parts) else 1
-        elif ascii_only:
-            score = 0
-        else:
-            chars = [ch for ch in kw if not ch.isspace()]
-            if len(chars) == 1:
-                score = 1 if chars[0] in blob else 0
-            else:
-                score = 1 if sum(1 for ch in chars if ch in blob) >= 2 else 0
-        if score:
-            scored.append((score, sum(1 for ch in kw if ch in blob), c))
-    scored.sort(key=lambda x: (-x[0], -x[1]))
-    return [c for _, _, c in scored]
+    if ascii_only:
+        return [], "未找到匹配的公司；编码与拼音首字母需精确匹配。"
+
+    chars = {ch for ch in kw if not ch.isspace()}
+    if not chars:
+        return [], ""
+
+    def longest_run(text, q):
+        best = 0
+        for i in range(len(q)):
+            for j in range(len(text)):
+                n = 0
+                while i + n < len(q) and j + n < len(text) and q[i + n] == text[j + n]:
+                    n += 1
+                best = max(best, n)
+        return best
+
+    fuzzy = []
+    for idx, c in enumerate(rows):
+        ps = parts(c)
+        blob = " ".join(ps).lower()
+        hit = sum(1 for ch in chars if ch in blob)
+        if hit / len(chars) < 0.6:
+            continue
+        # 连续命中长度做二级排序；简称命中数做三级排序：
+        # 「中国人保」兜底时人保财险（简称含人保）应排在国寿财险前面。
+        run = max((longest_run(p.lower(), kw) for p in ps), default=0)
+        short_hit = sum(1 for ch in chars if ch in ps[0].lower())
+        fuzzy.append((hit, run, short_hit, idx, c))
+    if not fuzzy:
+        return [], ""
+    fuzzy.sort(key=lambda x: (-x[0], -x[1], -x[2], x[3]))
+    hits = [c for _, _, _, _, c in fuzzy]
+    note = "未精确匹配，以下为相近结果，请核对。"
+    if len(hits) > COMPANY_HIT_LIMIT:
+        hits = hits[:COMPANY_HIT_LIMIT]
+        note += " 仅显示前 %d 家。" % COMPANY_HIT_LIMIT
+    return hits, note
 
 # raw_request 只读白名单：只放已经逆向并验证为查询类的接口路径。
 # 想加新接口先在这里登记，避免 AI 误调 add/save/update/delete 等写接口。
@@ -1058,7 +1109,10 @@ def call_tool(name, arguments, _raw=False):
     if name == "get_company_list" and not _raw and isinstance(result, dict) and isinstance(result.get("datas"), list):
         kw = str(arguments.get("keyword") or "").strip()
         if kw:
-            result = dict(result, datas=_company_hits(result["datas"], kw))
+            hits, note = _company_hits(result["datas"], kw)
+            result = dict(result, datas=hits)
+            if note:
+                result["检索提示"] = note
     if name in MASK_TOOLS:
         import sensitive
         result = sensitive.scrub_policy(result)

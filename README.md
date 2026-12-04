@@ -54,7 +54,7 @@ mcp-fastbao/
 - 家庭：`get_host_tab_info`（取家庭池客户ID，旧文档误称 uocCustomerId）、`get_family_insured`（家庭成员名单）、`get_family_security`（保额与亲属关系唯一入口）
 - 检视报告：`get_report_config`（仅4个基础字段，无风险计算开关）、`get_report_styles`（样式清单）。本 MCP 只读，不生成报告。
 - 在售产品库：`get_product_categories`（栏目清单）、`search_products`（按栏目查在售产品，支持关键字过滤）、`get_product_detail`（产品责任/计划/缴费期，按 ID 前缀自动路由）、`get_product_data`（条款/资料索引）
-- 公共字典与公司：`get_company_list`（约300家保险公司，keyword 模糊匹配简称/全称/编码/拼音，双字符命中即返回）、`get_region_list`（行政区划树，支持 keyword/parentId/level 懒加载与编码反查，平台数据陈旧且缺澳门，见工具说明）、`get_nationality_list`（国籍字典；取中文要用「显示名称」，「中文名称」列混有英文）
+- 公共字典与公司：`get_company_list`（约300家保险公司，keyword 按简称/全称/编码/拼音首字母匹配，子串优先、最多20家带截断提示；拼音仅单字母不支持全拼）、`get_region_list`（行政区划树，支持 keyword/parentId/level 懒加载与编码反查，平台数据陈旧且缺澳门，见工具说明）、`get_nationality_list`（国籍字典；取中文要用「显示名称」，「中文名称」列混有英文）
 - 统计与代理人：`get_agent_profile`（当前登录人资质）、`get_customer_pool_stats`、`get_star_stats`、`get_family_pool_stats`、`get_visitor_stats`
 - 商机：`get_chance_detail`（用 `list_opportunities` 返回的 `customerId` 查推荐产品）
 - 其他：`raw_request`（只读逃生舱，仅允许白名单内的查询接口）
