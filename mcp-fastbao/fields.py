@@ -157,6 +157,27 @@ FIELD_NAMES = {
     "healthHostFlag": "健康托管标记", "bindCustomerCount": "绑定客户数",
     "totalVisitorCount": "访客总数", "f200Count": "F200客户数",
     "f200FamilyCount": "F200家庭数", "oneYearCountType": "一年期类型",
+    # 在售产品库（kbc-mpls）
+    "productId": "产品ID", "productCode": "产品编码", "productName": "产品名称",
+    "shortProductName": "产品简称", "companyId": "保险公司ID", "companyName": "保险公司",
+    "productType": "产品类型代码", "productChannel": "销售渠道", "saleLabels": "可售标签",
+    "unSaleLabels": "停售标签", "marketLabels": "市场标签", "conditionLabels": "投保条件",
+    "isLongAndOnline": "是否长期线上产品", "homeHeaderImgPath": "产品头图地址",
+    "productDetailLink": "产品详情链接", "productPCDetailLink": "电脑端产品详情链接",
+    "productDataLink": "产品资料链接", "menuId": "栏目ID", "menuType": "栏目类型",
+    "menuName": "栏目名称", "wechatAuth": "微信认证标记",
+    "payPeriodLabel": "缴费方式", "minPrem": "最低保费", "minAmount": "最低保额",
+    "commissionShowType": "佣金展示方式", "maxCommissionRate": "最高佣金率",
+    "shareType": "分享渠道", "redirectType": "跳转类型", "redirectUrl": "跳转链接",
+    "wechatAuthDTO": "微信认证信息", "onlineWhiteList": "线上白名单",
+    "productStatus": "产品状态", "insureCode": "投保编码", "signing": "签约标记",
+    "saleChannel": "销售渠道明细", "sale": "销售标记", "productRiskLevel": "产品风险等级",
+    "minAge": "最低投保年龄", "minAgeUnit": "年龄单位", "maxAge": "最高投保年龄",
+    "makePlanUrl": "计划书链接", "productPageUrl": "产品页链接",
+    "planProductId": "计划书产品ID", "online": "是否上线", "cpsUrl": "CPS链接",
+    "primaryInsuranceCode": "主险编码", "primaryInsuranceName": "主险名称",
+    "secondaryInsuranceCode": "附加险编码", "secondaryInsuranceName": "附加险名称",
+    "forSale": "是否可售", "accountType": "账户类型",
 }
 
 # ---------------------------------------------------------------------------
@@ -181,20 +202,6 @@ _RELATION_BOTH.update({int(k): v for k, v in RELATION_CN.items()})
 # 没有明文码表可核。查不到证据的码值一律保持原样（不做中文猜测），
 # 避免像之前把 relation 2 错译成「配偶」（实际是「妻子」）、inputSource 10 错译成未知。
 VALUE_MAPS = {
-    # 唯一有明文字典可核：平台 pm.familyRelation，relation/relationType/relType 共用
-    "relation": _RELATION_BOTH,
-    "relationType": _RELATION_BOTH,
-    "relType": _RELATION_BOTH,
-    # 逆向报告 17 号明确：pageForView 的 inputSource 10=平台自动 / 6=手动导入 / 5=手动录入
-    "inputSource": {"10": "平台自动托管", "6": "手动导入", "5": "手动录入",
-                    10: "平台自动托管", 6: "手动导入", 5: "手动录入"},
-    # 可证实：01 对应 18 位居民身份证号；其余证件码无明文字典，保持原码
-    "certificatesType": {"01": "居民身份证"},
-    # 抓包上下文可证实：gender 1=男(马良彧)、2=女(陈敏)、F=女(getFamilySecurity)
-    "gender": {"1": "男", "2": "女", "M": "男", "F": "女",
-               1: "男", 2: "女"},
-    "customerSex": {"1": "男", "2": "女", "M": "男", "F": "女",
-                    1: "男", 2: "女"},
     # 布尔/标记类：Y/N 与 0/1 在真实响应里语义明确
     "starFlag": BOOL_CN, "isStarred": BOOL_CN,
     "agentSelfInsurance": BOOL_CN, "agentSelfInsurancePack": BOOL_CN,
@@ -207,29 +214,50 @@ VALUE_MAPS = {
     "isDeleted": BOOL_CN, "isEnable": BOOL_CN, "isShow": BOOL_CN,
     "isPayment": BOOL_CN, "isLongTimeNoContact": BOOL_CN, "latestFlag": BOOL_CN,
     "mergeFlag": BOOL_CN, "healthFlag": BOOL_CN, "healthHostFlag": BOOL_CN,
+    "forSale": BOOL_CN, "online": BOOL_CN, "isLongAndOnline": BOOL_CN,
     # 有 hostTime 对照：1=已托管，0=未托管；交易状态有 traded 字段对照
     "hostingStatus": {"0": "未托管", "1": "已托管", 0: "未托管", 1: "已托管"},
     "transactionStatus": {"0": "未成交", "1": "已成交", 0: "未成交", 1: "已成交"},
-    # 保单状态 1 出现在有效保单里（有未来 lapDate）；2-6 无码表，保持原码
-    "policyStatus": {"1": "有效", 1: "有效"},
-    "policyStatusPack": {"1": "有效", 1: "有效"},
     # 业务码 0=成功；401/402 由前端拦截器行为证实（resp_code 402 对应未传 token）
     "resp_code": {"0": "成功", "200": "成功", "400": "参数错误",
                   "401": "登录失效", "402": "未传入token"},
 }
 
+# 平台租户字典：从 dics + dicItems 实拉，逐项照抄，不猜码值。
+try:
+    from dict_maps import VALUE_MAPS as _PLATFORM_DICT_MAPS
+    VALUE_MAPS.update(_PLATFORM_DICT_MAPS)
+except Exception:
+    pass
+
+# getFamilySecurity 的真实响应用 F/M 表示性别，字典只有 1/2，按实测补上。
+for _k in ("gender", "customerSex", "selfGender"):
+    VALUE_MAPS.setdefault(_k, {}).update({"M": "男", "F": "女"})
+
+# 接口间码值不同：pageFilter/pageForView 的历史记录用 10/6/5，
+# get_host_policies 实测用 10/8/0。各自在 server.py 里按工具覆盖，不共用一套。
+HOST_INPUT_SOURCE = {"10": "平台自动托管", "8": "手动导入托管", "0": "手动录入托管",
+                     10: "平台自动托管", 8: "手动导入托管", 0: "手动录入托管"}
+HISTORY_INPUT_SOURCE = {"10": "平台自动托管", "6": "手动导入", "5": "手动录入",
+                        10: "平台自动托管", 6: "手动导入", 5: "手动录入"}
+# 默认兜底：两个接口出现过的码值都认识，避免任何工具漏出裸码。
+VALUE_MAPS["inputSource"] = dict(HOST_INPUT_SOURCE)
+VALUE_MAPS["inputSource"].update({"6": "手动导入", "5": "手动录入", 6: "手动导入", 5: "手动录入"})
+
 # 已识别为枚举/内部码、但没有明文码表的字段。这些字段的值保持原样输出，
 # 不猜测中文含义；在此登记便于调用方知道它们是码而不是自由文本。
 UNVERIFIED_CODE_FIELDS = {
-    "customerFlag", "labelType", "labelBy", "poolType",
-    "customerLevel", "criActiveLevel", "membershipLevel", "membershipActiveStatus",
-    "tradedIntentionLevel", "bizType", "businessType", "orderStatus", "orderType",
-    "orderSource", "policyType", "policySource", "inputMode", "guaranteeType",
-    "pmStatus", "outlierType", "receiveFlag", "imageState", "checkStatus",
-    "policyCheckStatus", "customerSource", "channelSource", "identifyType",
-    "dataType", "moduleType", "moduleGroup", "servicePlan", "serviceProgress",
-    "surrenderStatus", "roleStr", "criActiveStatus", "starFlag",
+    "labelType", "labelBy", "poolType", "customerLevel", "criActiveLevel",
+    "membershipLevel", "membershipActiveStatus", "tradedIntentionLevel",
+    "bizType", "businessType", "orderSource", "guaranteeType", "pmStatus",
+    "outlierType", "receiveFlag", "customerSource", "channelSource",
+    "moduleType", "moduleGroup", "servicePlan", "serviceProgress",
+    "surrenderStatus", "roleStr", "criActiveStatus", "inputSource",
 }
+
+# 纯内部控制字段，对用户无业务含义，输出时直接丢弃，
+# 避免 dataType=2 这类无字典可依的裸码出现在结果里。
+DROP_FIELDS = {"dataType"}
 
 # ---------------------------------------------------------------------------
 # 行政区划码（GB/T 2260）——省级全表 + 常见地市级
@@ -424,11 +452,11 @@ def decode_id_address(card_no):
     return decode_area(s[:6])
 
 
-def decode_value(field, value):
-    """按字段名解码单个值；未知保持原值。"""
+def decode_value(field, value, overrides=None):
+    """按字段名解码单个值；overrides 用于接口间码值不同的字段。"""
     if value is None:
         return ""
-    mp = VALUE_MAPS.get(field)
+    mp = (overrides or {}).get(field) or VALUE_MAPS.get(field)
     if mp:
         if value in mp:
             return mp[value]
@@ -445,21 +473,24 @@ AREA_FIELDS = {"belongToAreaCenterCode", "belongToLegalCode", "belongToCompanyCo
                "belongToTradingCenterCode", "belongToSalesCenterCode"}
 
 
-def decode_record(record, deep=True):
+def decode_record(record, deep=True, overrides=None):
     """递归解码 dict：key 换中文名，value 换中文值，证件号附加地区解析。"""
     if not isinstance(record, dict):
         return record
     out = {}
     for key, value in record.items():
+        if key in DROP_FIELDS:
+            continue
         name = FIELD_NAMES.get(key, key)
         if deep and isinstance(value, dict):
-            decoded = decode_record(value, True)
+            decoded = decode_record(value, True, overrides)
         elif deep and isinstance(value, list):
-            decoded = [decode_record(x, True) if isinstance(x, dict)
-                       else (decode_tree(x) if isinstance(x, list) else decode_value(key, x))
+            decoded = [decode_record(x, True, overrides) if isinstance(x, dict)
+                       else (decode_tree(x, overrides) if isinstance(x, list)
+                             else decode_value(key, x, overrides))
                        for x in value]
         else:
-            decoded = decode_value(key, value)
+            decoded = decode_value(key, value, overrides)
         out[name] = decoded
         # 证件号附加籍贯/签发地区（中文）
         if key in CARD_FIELDS and isinstance(value, str):
@@ -472,18 +503,18 @@ def decode_record(record, deep=True):
     return out
 
 
-def decode_tree(data):
+def decode_tree(data, overrides=None):
     """递归解码任意 JSON 结构（dict/list/标量）。不改原对象。"""
     if isinstance(data, dict):
-        return decode_record(data, True)
+        return decode_record(data, True, overrides)
     if isinstance(data, list):
-        return [decode_tree(x) for x in data]
+        return [decode_tree(x, overrides) for x in data]
     return data
 
 
-def humanize(data):
+def humanize(data, overrides=None):
     """decode_tree 的别名。"""
-    return decode_tree(data)
+    return decode_tree(data, overrides)
 
 
 if __name__ == "__main__":

@@ -4,9 +4,11 @@
 
 关键词：快保、快宝、大童保险、快保信息抓取、客户数据抓取、保单查询、家庭保单、检视报告、接口抓包、逆向分析、MCP Server、保险 Agent。
 
-字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，有明文证据的码值转成中文（`relation`/`relationType` 按平台字典 `pm.familyRelation` 全表：1本人 2妻子 3丈夫 4儿子 5女儿 6父亲 7母亲…；`inputSource` 按逆向实测 10平台自动/6手动导入/5手动录入；`gender` 1男 2女；`certificatesType` 01居民身份证），证件号自动附带身份证前 6 位解析出的省/市/区县。
+字段中文化：所有工具返回的数据都会经 `fields.py` 递归转成中文——字段名换成业务中文名，码值按平台租户字典翻译成中文，证件号自动附带身份证前 6 位解析出的省/市/区县。
 
-**码值翻译的证据原则**：抓包里只有 `pm.familyRelation` 一条字典是明文，其他字典接口都是国密加密、拿不到码表。所以只翻译有明文码表或真实响应能证实的码值；查不到证据的（`roleStr`、`poolType`、`customerLevel`、`criActiveLevel`、`policyStatus` 2-6 等）一律保持原码，不猜中文含义——猜错过一次（`relation` 2 曾错译成「配偶」、实际是「妻子」），不再来第二次。这些字段登记在 `fields.py` 的 `UNVERIFIED_CODE_FIELDS` 里。
+**码表来源**：2026-12-04 从 `/gateway/kbc-pm/api/noauth/tenant/dics` + `dicItems` 实拉了 74 个平台字典（ucs 侧 17 个与通用字典一致），逐项照抄生成 `mcp-fastbao/dict_maps.py`，不再靠猜。覆盖 `relation`/`relationType`（`pm.familyRelation` 全表 27 项）、`policyType`（1互联网保险 2寿险）、`policyStatus`、`policySource`、`imageState`、`checkStatus`、`inputMode`、`certificatesType`、`gender` 等 95 个字段。之前猜错的关系码（`relation` 2 写成配偶、实际妻子）已按字典改正。
+
+**证据原则**：只有字典能查到的码值才翻译；查不到字典的（`roleStr`、`poolType`、`customerLevel`、`criActiveLevel` 等）保持原码，登记在 `fields.py` 的 `UNVERIFIED_CODE_FIELDS`。`inputSource` 跨接口码值不同：`get_host_policies` 用 10/8/0（平台自动/手动导入/手动录入），历史 pageForView 用 10/6/5，代码按工具分别覆盖，不会串用。纯内部控制字段 `dataType` 无业务含义，直接不输出。
 
 ## 免责声明
 
@@ -18,8 +20,9 @@
 
 ```
 mcp-fastbao/
-  server.py        MCP 服务端（stdio JSON-RPC，25 工具，零第三方依赖）
+  server.py        MCP 服务端（stdio JSON-RPC，27 工具，零第三方依赖）
   fields.py        字段中文化：英文 key + 数字码 -> 中文名/中文值/地区名
+  dict_maps.py     平台字典码值表（从租户字典实拉生成，逐项照抄）
   sensitive.py     敏感字段脱敏工具
   browser_login.py 登录入口：拉起 Edge 窗口 + CDP 抓取进程
   cdp_capture.py   通过 Chrome DevTools Protocol 抓取登录凭据
@@ -50,9 +53,10 @@ mcp-fastbao/
 - 保单：`get_host_policies`（全量首选）、`get_family_policies`、`get_family_policies_masked`
 - 家庭：`get_host_tab_info`（取 uocCustomerId）、`get_family_insured`（家庭成员名单）、`get_family_security`（保额与亲属关系唯一入口）
 - 检视报告：相关工具见 `tools/list`
+- 在售产品库：`get_product_categories`（栏目清单）、`search_products`（按栏目查在售产品，支持关键字过滤）
 - 其他：`raw_request`（已实现的底层原始请求逃生舱）
 
-**选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
+**选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。用户问「在售产品/产品库/有什么重疾险」用 `search_products`，不要用保单工具推——保单只能说明客户已买什么。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
 
 **get_family_security 关键参数**：`hostCustomerId` 必填，`customerId` 传空串 `""` 才是查全家，传了具体 ID 就只返回那一个人（实测传户主 ID 只回 1 人、传空回 7 人）。要查全家千万不要填 `customerId`。返回的 `relation` 亲属关系由客户建档手工维护，实测错标很多，不能直接拿来画家庭树，需要与保单投保人/被保人关系交叉验证。
 

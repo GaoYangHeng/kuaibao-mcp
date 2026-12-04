@@ -93,9 +93,10 @@ BASES = {
     "ucs": HOST + "/kbc-ucs/api",
     "uoc": HOST + "/kbc-uoc/api",
     "pv": HOST + "/kbc-pv",
+    "mpls": HOST + "/kbc-mpls/api",
 }
 
-SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.1.0"}
+SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.2.0"}
 
 # 不用系统代理（环境里残留的 127.0.0.1:40000 会害死直连）
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -281,6 +282,27 @@ TOOLS = [
         "【注意】只看数量用 followup_summary。"
     ), "inputSchema": {"type": "object", "properties": {
         "pageNum": {"type": "integer", "default": 1}, "pageSize": {"type": "integer", "default": 20}, "initial": {"type": "string", "default": ""}}}},
+    {"name": "get_product_categories", "description": (
+        "【用途】快保在售产品库的产品栏目清单：全部、计划书、高端医疗、重疾险等，返回每类对应的 menuId 与 menuType。\n"
+        "【触发场景】用户问「产品库有什么分类」「在售产品有哪些栏目」，或准备用 search_products 按类别查产品时先取分类。\n"
+        "【前置依赖】无需登录（noauth 公共字典接口）。\n"
+        "【参数】无。\n"
+        "【返回】栏目数组，含 menuId、menuType、menuName。\n"
+        "【注意】search_products 的 menuId/menuType 来自这里，不要自己编。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "search_products", "description": (
+        "【用途】快保在售产品库检索：按产品栏目拉取在售产品，可按关键字在本地结果里过滤产品名/公司名/标签。\n"
+        "【触发场景】用户问「有什么重疾险/百万医疗/高端医疗产品」「在售产品库里有什么」「帮我找某公司的产品」时。这是查在售产品的唯一入口；客户已买什么用保单工具，不要混用。\n"
+        "【前置依赖】无需登录；建议先调 get_product_categories 取 menuId/menuType，不填则默认「全部」。\n"
+        "【参数】menuId 默认 249（全部）；menuType 默认 all；keyword 可选，产品名/公司名/标签包含匹配；pageNum 默认 1；pageSize 默认 20。\n"
+        "【返回】产品列表（产品名称、保险公司、销售渠道、可售/停售标签、投保条件、市场标签、详情链接），字段已中文化。\n"
+        "【注意】本接口不返回保额/费率等精算数据；返回的 total 字段平台固定为 0，以 list 长度为准。关键字过滤只作用于当前页，翻页需调整 pageNum。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "menuId": {"type": "string", "default": "249", "description": "产品栏目 ID，来自 get_product_categories"},
+        "menuType": {"type": "string", "default": "all", "description": "栏目类型，来自 get_product_categories"},
+        "keyword": {"type": "string", "default": "", "description": "可选，按产品名/公司名/标签过滤当前页"},
+        "pageNum": {"type": "integer", "default": 1},
+        "pageSize": {"type": "integer", "default": 20}}}},
     {"name": "raw_request", "description": (
         "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs）。此工具已实现并可用。\n"
         "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时；不要为了「看看有没有数据」乱试路径。\n"
@@ -401,13 +423,16 @@ ROUTES = {
 # 返回前必须脱敏的工具（明文不出进程）
 MASK_TOOLS = {"get_family_policies_masked"}
 
-def http_request(base, path, method, params):
+def http_request(base, path, method, params, noauth=False):
     cred = _cred()
-    if not cred["token"]:
+    if not noauth and not cred["token"]:
         return {"error": NO_CRED_ERROR}
     url = BASES[base] + (path if path.startswith("/") else "/" + path)
-    headers = {"Content-Type": "application/json;charset=UTF-8", "token": cred["token"],
-               "tenantId": cred["tenantId"], "userId": cred["userId"], "User-Agent": "okhttp/4.9.3"}
+    headers = {"Content-Type": "application/json;charset=UTF-8",
+               "tenantId": cred["tenantId"] if not noauth else DEFAULT_TENANT_ID,
+               "User-Agent": "okhttp/4.9.3"}
+    if not noauth:
+        headers.update({"token": cred["token"], "userId": cred["userId"]})
     data = None
     if method == "GET":
         params = params or {}
@@ -574,11 +599,11 @@ def _apply_login(port=8765):
                 break
     return {"ok": True, "total": total, "userid_masked": _mask(cred.get("userId"))}
 
-def _decode(result):
+def _decode(result, overrides=None):
     """把内部英文键与数字码转成中文（失败时静默回退，不影响主流程）。"""
     try:
         import fields
-        return fields.decode_tree(result)
+        return fields.decode_tree(result, overrides)
     except Exception:
         return result
 
@@ -627,6 +652,34 @@ def call_tool(name, arguments, _raw=False):
         return _wait_for_login(arguments.get("timeout", 120), arguments.get("port", 8765))
     if name == "apply_login":
         return _apply_login(arguments.get("port", 8765))
+    if name == "get_product_categories":
+        result = http_request("mpls", "/noauth/upl/menu/homepage", "POST",
+                              {"tenantId": DEFAULT_TENANT_ID}, noauth=True)
+        return result if _raw else _decode(result)
+    if name == "search_products":
+        menu_id = str(arguments.get("menuId") or "249").strip()
+        menu_type = str(arguments.get("menuType") or "all").strip()
+        keyword = str(arguments.get("keyword") or "").strip()
+        body = {"pageNum": _as_int(arguments.get("pageNum"), 1),
+                "pageSize": str(_as_int(arguments.get("pageSize"), 20)),
+                "param": {"menuId": menu_id, "menuType": menu_type, "wechatAuth": "true"},
+                "tenantId": DEFAULT_TENANT_ID}
+        result = http_request("mpls", "/noauth/upl/menu/product/search/recommend", "POST",
+                              body, noauth=True)
+        if keyword and isinstance(result, dict):
+            datas = result.get("datas")
+            if isinstance(datas, dict) and isinstance(datas.get("list"), list):
+                kw = keyword.lower()
+                def _hit(item):
+                    if not isinstance(item, dict):
+                        return False
+                    text = " ".join(str(item.get(k) or "") for k in
+                                    ("productName", "shortProductName", "companyName",
+                                     "marketLabels", "conditionLabels")).lower()
+                    return kw in text
+                datas["list"] = [x for x in datas["list"] if _hit(x)]
+                datas["total"] = len(datas["list"])
+        return result if _raw else _decode(result)
     if name == "get_host_policies":
         cid = arguments.get("customerId")
         if not cid:
@@ -645,7 +698,13 @@ def call_tool(name, arguments, _raw=False):
         if arguments.get("masked", True) and isinstance(result, dict):
             import sensitive
             result = sensitive.scrub_policy(result)
-        return result if _raw else _decode(result)
+        # 本接口的 inputSource 实测为 10/8/0，和 pageForView 历史记录的 10/6/5 不同，单独覆盖。
+        try:
+            import fields
+            ov = {"inputSource": fields.HOST_INPUT_SOURCE}
+        except Exception:
+            ov = None
+        return result if _raw else _decode(result, ov)
     if name not in ROUTES:
         return {"error": "未知工具: %s" % name}
     base, path = ROUTES[name]
@@ -653,12 +712,19 @@ def call_tool(name, arguments, _raw=False):
     if name in MASK_TOOLS:
         import sensitive
         result = sensitive.scrub_policy(result)
+    ov = None
+    if name in ("get_family_policies", "get_family_policies_masked"):
+        try:
+            import fields
+            ov = {"inputSource": fields.HOST_INPUT_SOURCE}
+        except Exception:
+            ov = None
     if isinstance(result, dict) and "resp_code" in result:
         code = str(result.get("resp_code"))
         if code not in ("0", "200"):
             return {"error": "业务错误 %s: %s" % (code, result.get("resp_msg", "")),
-                    "raw": result if _raw else _decode(result)}
-    return result if _raw else _decode(result)
+                    "raw": result if _raw else _decode(result, ov)}
+    return result if _raw else _decode(result, ov)
 
 def handle(msg):
     method, mid = msg.get("method"), msg.get("id")
