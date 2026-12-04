@@ -33,12 +33,17 @@ NAME_FIELDS = {"insurer", "insured", "customerName", "nickName", "userName", "re
 ID_FIELDS = {"insurerCardNo", "insuredCardNo", "certificatesNum", "idCard", "cardNo"}
 PHONE_FIELDS = {"insurerPhone", "insuredPhone", "phoneNumber", "phone", "mobile"}
 
+# 对账用内部单号，不是个人敏感信息，脱敏后会无法与保险公司核对。
+KEEP_FIELDS = {"printNo", "policyNo", "orderId"}
+
 def scrub_policy(obj):
     """保单明细定向脱敏：姓名/证件号/手机号。明文不出进程。"""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
-            if k in NAME_FIELDS and isinstance(v, str) and v:
+            if k in KEEP_FIELDS:
+                out[k] = v
+            elif k in NAME_FIELDS and isinstance(v, str) and v:
                 out[k] = v[0] + "*" * (len(v) - 1) if len(v) > 1 else "*"
             elif k in ID_FIELDS and isinstance(v, str) and v:
                 out[k] = mask(v, 3)

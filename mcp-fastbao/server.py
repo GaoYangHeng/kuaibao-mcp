@@ -16,6 +16,7 @@ kbc-pm / kbc-uoc / kbc-pv 业务接口全部是明文 JSON，
 MCP transport: stdio (JSON-RPC 2.0)，零第三方依赖。
 """
 import os
+import re
 import sys
 import json
 import time
@@ -25,6 +26,8 @@ import urllib.parse
 import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
 TOKEN_FILE = os.path.join(ROOT, "tmp", "kuaibao_token.json")
 DEFAULT_TENANT_ID = "T0001"
@@ -96,7 +99,15 @@ BASES = {
     "mpls": HOST + "/kbc-mpls/api",
 }
 
-SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.2.1"}
+SERVER_INFO = {"name": "kuaibao-customer-mcp", "version": "2.3.0"}
+
+# 只读约束：底层逃生舱只允许读路径。业务接口虽然多用 POST，但路径里
+# 带这些写动词的一律拒绝，避免 AI 误调用 add/save/update/delete 等接口。
+_WRITE_WORDS = ("add", "create", "save", "update", "delete", "remove", "edit",
+                "insert", "modify", "change", "submit", "push", "praise",
+                "approve", "cancel", "reset", "mark", "upload", "init", "generate",
+                "export", "download", "login", "logout", "renewalreset")
+_BLOCKED_PATHS = {"/v3/report", "/v3/initreport"}
 
 # 不用系统代理（环境里残留的 127.0.0.1:40000 会害死直连）
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -141,12 +152,12 @@ TOOLS = [
     ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
     {"name": "get_host_tab_info", "description": (
-        "【用途】客户托管主页信息：家庭保单数、年缴保费、家庭成员数，以及关键的 uocCustomerId。\n"
-        "【触发场景】要拿 uocCustomerId 作为家庭类工具的输入时调用本工具；或只需看托管汇总数字时。\n"
+        "【用途】客户托管主页信息：家庭保单/订单数、年缴保费、家庭成员数，以及家庭类工具所需的家庭池客户ID。\n"
+        "【触发场景】要拿家庭类工具的输入 ID 时调用本工具；或只需看托管汇总数字时。\n"
         "【前置依赖】需已登录；需 customerId（从 list_customers 取）。\n"
         "【参数】customerId 必填。\n"
-        "【返回】托管统计对象，其中 uocCustomerId 是家庭保单类工具的输入，字段已中文化。\n"
-        "【注意】uocCustomerId 与 customerId 不是同一个值，必须先取再用。本工具只给汇总数字，不要拿 memberCount 再逐个去 list_customers / get_customer_detail 查客户——要家庭成员名单直接调 get_family_insured，要家庭保单直接调 get_host_policies，要家庭关系/保额直接调 get_family_security。"
+        "【返回】托管统计对象，其中「家庭池客户ID」（实际字段为 pmCU 开头，旧文档误称 uocCustomerId）可直接作为 get_family_insured / get_family_policies / get_family_policies_masked 的输入，字段已中文化。\n"
+        "【注意】实测本工具不返回名为 uocCustomerId 的字段，而是 pmCU 开头的家庭池客户ID；家庭类工具接受的就是这个值，不要按旧文档去找 uocCustomerId 字段。它和 customerId 不是同一个值，必须先取再用。本工具只给汇总数字，不要拿 memberCount 再逐个去查客户——要家庭成员名单直接调 get_family_insured，要家庭保单直接调 get_host_policies，要家庭关系/保额直接调 get_family_security。"
     ), "inputSchema": {"type": "object", "properties": {
         "customerId": {"type": "string"}}, "required": ["customerId"]}},
     {"name": "get_portrait_labels", "description": (
@@ -220,8 +231,8 @@ TOOLS = [
         "【触发场景】用户明确只要家庭池口径的保单时。**查保单默认不要用这个工具**——用户说「查某人名下保单/托管保单/所有保单」时一律用 get_host_policies，它一次拿全平台自动托管 + 手动导入 + 手动录入，不会漏手动托管。\n"
         "【前置依赖】需已登录；需 uocCustomerId（由 get_host_tab_info 获取）。\n"
         "【参数】uocCustomerId 必填。\n"
-        "【返回】家庭保单列表，字段已中文化。\n"
-        "【注意】默认全量优先用 get_host_policies；本工具只作为用户明确指定家庭池口径时的子集入口。要含姓名证号手机号的明细用 get_family_policies_masked。"
+        "【返回】家庭保单列表，字段已中文化；姓名/证件号/手机号强制脱敏（历史版本曾返回明文，现已封堵），打印号保留用于对账。\n"
+        "【注意】默认全量优先用 get_host_policies；本工具只作为用户明确指定家庭池口径时的子集入口。它和 get_family_policies_masked 目前返回同样的脱敏结果，保留两个名字只为兼容旧调用。"
     ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_family_security", "description": (
@@ -231,7 +242,8 @@ TOOLS = [
         "【参数】hostCustomerId 必填。customerId 强烈建议传空串 \"\"（默认）——这是关键：传空 = 返回全家所有成员；一旦传了具体 customerId = 只返回那一个人。实测传户主本人 ID 只回 1 人，传空才回全家 7 人。要查全家千万不要填 customerId。\n"
         "【返回】保障检视对象，含 familyMembers（每人带 relation 亲属关系，已中文化）、riskItems（riskGap/existingCoverage 等保额与缺口），字段已中文化。\n"
         "【数据质量警告】relation 是客户建档时手工维护的，实测存在明显错标（如丈夫标成子女、长辈标成配偶），不可直接拿去画家庭树。必须与保单里的投保人/被保人关系交叉验证后再下结论；向用户呈现时要说明这是「系统标注，可能不准」。\n"
-        "【重要区别】get_host_policies / get_family_policies 等保单工具只返回保费(prem)，根本不返回保额，别拿保费当保额算；要看保额只能用本工具。注意 riskExposure 常为 0，完整计算需生成检视报告。"
+        "【重要区别】get_host_policies / get_family_policies 等保单工具只返回保费(prem)，根本不返回保额，别拿保费当保额算；要看保额只能用本工具的 existingCoverage（单位万元）。\n"
+        "【实测数据质量】riskGap / riskExposure 全为 0、预估保费为 -1，说明当前接口只提供「已有保障」金额，不能据此做缺口分析。要算缺口必须生成检视报告（本 MCP 只读，不提供生成动作）。"
     ), "inputSchema": {"type": "object", "properties": {
         "hostCustomerId": {"type": "string"}, "customerId": {"type": "string", "default": "", "description": "传空串查全家（默认，强烈建议）；传具体 ID 只查该成员"}},
         "required": ["hostCustomerId"]}},
@@ -240,8 +252,8 @@ TOOLS = [
         "【触发场景】需要展示保单明细中的人员与证件信息时。\n"
         "【前置依赖】需已登录；需 uocCustomerId（由 get_host_tab_info 获取）。\n"
         "【参数】uocCustomerId 必填。\n"
-        "【返回】家庭保单明细；姓名/证件号/手机号已脱敏（首尾各留3位），字段已中文化。\n"
-        "【注意】明文身份证与手机号绝不会返回，不要向用户承诺提供完整号码。"
+        "【返回】家庭保单明细；姓名/证件号/手机号已脱敏（首尾各留3位），打印号保留原值用于对账，字段已中文化。\n"
+        "【注意】明文身份证与手机号绝不会返回，不要向用户承诺提供完整号码。本接口是订单级口径（可能含已失效保单），做有效保单统计用 get_host_policies。"
     ), "inputSchema": {"type": "object", "properties": {
         "uocCustomerId": {"type": "string"}}, "required": ["uocCustomerId"]}},
     {"name": "get_host_policies", "description": (
@@ -249,7 +261,8 @@ TOOLS = [
         "【触发场景】**查保单的默认首选工具**。用户说「查某人名下保单」「托管保单」「所有保单」「家庭保单」「保单明细」时都用这个，不要用 get_family_policies（那个只查家庭池、会漏手动托管）。除非用户明确说「只看家庭池/平台自动同步的」，否则一律走全量。\n"
         "【前置依赖】需已登录；需 customerId（户主），从 list_customers 结果里取；工具内部自动先取家庭成员ID再拉全量。\n"
         "【参数】customerId 必填（户主）；masked 是否脱敏，默认 true，保持默认即可。\n"
-        "【返回】全量托管保单分页对象（total 为总数），默认脱敏，字段已中文化；证件地区显示中文。「托管来源」：10=平台自动、6=手动导入、5=手动录入，另见 8/0，9 暂无字典统一显示为「未确认托管来源（9）」。\n"
+        "【返回】全量托管保单分页对象（total 为当前有效托管保单数），默认脱敏，字段已中文化；证件地区显示中文。「托管来源」：10=平台自动、6=手动导入、5=手动录入，另见 8/0，9 暂无字典统一显示为「未确认托管来源（9）」。打印号保留原值用于对账。\n"
+        "【口径差异】实测 get_host_tab_info 与 get_family_policies 的「家庭保单数」是订单级明细（如 28 条，含已失效/到期未续，保单管理状态=3）；本工具返回的是有效托管保单唯一化结果（如 15 条）。做年检、年缴保费、续期排期必须用本工具这一套，别用 28 那套。\n"
         "【重要限制】本接口只返回保费(prem)，不返回任何保额字段。用户问保额/保障缺口请改用 get_family_security；不要把保费当保额算。要家庭成员名单用 get_family_insured，要亲属关系用 get_family_security（本接口的成员列表没有 relation）。\n"
         "【效率】一次调用拿全户主+全部成员的保单，不要先查家庭数再逐个客户查保单。\n"
         "【注意】customerId 必须是户主的；保留 masked=true 以确保证件与手机号脱敏。"
@@ -303,13 +316,102 @@ TOOLS = [
         "keyword": {"type": "string", "default": "", "description": "可选，按产品名/公司名/标签过滤当前页"},
         "pageNum": {"type": "integer", "default": 1},
         "pageSize": {"type": "integer", "default": 20}}}},
+    {"name": "get_product_detail", "description": (
+        "【用途】查单个保险产品的完整资料：产品基本信息、投保条件、保险责任(liabs)、保障计划(plans)、附加险(rideliabs)、缴费方式(payType)。\n"
+        "【触发场景】用户问「XX 产品保什么」「投保年龄/职业限制」「有哪些责任/计划/缴费期」「这个产品详细条款」时。search_products 只给列表摘要，详情必须用本工具。\n"
+        "【前置依赖】无需登录（公共产品库接口）；productId 从 search_products 返回的「产品ID」取。\n"
+        "【参数】productId 必填。按 ID 前缀自动路由：NETPRO→互联网、SHORT→短期、MEDPRO→医疗、PRO(计划书)先解析详情链接里的真实产品ID，未知前缀再依次尝试各产品库。\n"
+        "【返回】产品详情对象，字段已中文化。\n"
+        "【注意】这是产品条款/责任信息，不是客户已买保单；查已买保单用 get_host_policies。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "productId": {"type": "string"}}, "required": ["productId"]}},
+    {"name": "get_product_data", "description": (
+        "【用途】查产品的结构化资料清单（条款/费率/投保须知等文件按类型分组）。\n"
+        "【触发场景】用户要「产品条款」「投保须知」「费率表」「产品资料列表」时。\n"
+        "【前置依赖】无需登录；productId 从 search_products 获取。\n"
+        "【参数】productId 必填。\n"
+        "【返回】资料分组（infos/customInfos/product）与文件信息，字段已中文化。\n"
+        "【注意】平台不接受额外的资料类型过滤参数，本工具一次返回全部分组；这里只给资料索引和链接，不解析 PDF/Word 正文。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "productId": {"type": "string"}}, "required": ["productId"]}},
+    {"name": "get_company_list", "description": (
+        "【用途】保险公司清单（约300家），含公司编码、名称、logo。\n"
+        "【触发场景】用户问「平台合作哪些保险公司」「XX 公司简称/编码是什么」时。\n"
+        "【前置依赖】需已登录。\n"
+        "【参数】无。\n"
+        "【返回】保险公司列表，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_agent_profile", "description": (
+        "【用途】当前登录销售自己的权限与资质信息：姓名、userId、资格、区域、限制额度、有效期。\n"
+        "【触发场景】用户问「我是谁」「我的权限/区域/资格/额度」时。\n"
+        "【前置依赖】需已登录；无需参数，身份从凭据自动带入。\n"
+        "【返回】代理人档案对象，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_customer_pool_stats", "description": (
+        "【用途】客户池四类分布统计。\n"
+        "【触发场景】问「客户池怎么分」「各类客户多少」时。\n"
+        "【前置依赖】需已登录；无参数。\n"
+        "【返回】四类客户池计数列表，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_star_stats", "description": (
+        "【用途】星图客户统计：总数、星级、托管、成交/未成交客户数。\n"
+        "【触发场景】问「星图口径有多少客户」「托管/成交客户分布」时。与 customer_overview 口径不同，别混用。\n"
+        "【前置依赖】需已登录；无参数。\n"
+        "【返回】统计对象，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_family_pool_stats", "description": (
+        "【用途】家庭池统计：F200 客户数、未年检数、已托管已成交/未成交等分组计数。\n"
+        "【触发场景】问「家庭池整体情况」「多少家庭没年检」时。\n"
+        "【前置依赖】需已登录；无参数。\n"
+        "【返回】统计对象，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_visitor_stats", "description": (
+        "【用途】访客统计：总访客数、今日新增、已绑定客户数。\n"
+        "【触发场景】问「有多少访客」「今天新增访客」时。\n"
+        "【前置依赖】需已登录；无参数。\n"
+        "【返回】统计对象，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_chance_detail", "description": (
+        "【用途】单个商机的详情，含平台推荐产品与计划书链接。\n"
+        "【触发场景】从 list_opportunities 拿到某条商机后，要看「给这个客户推荐什么产品/计划书」时。\n"
+        "【前置依赖】需已登录；取 list_opportunities 结果里的 customerId 作为本工具的 mainCustomerId（列表本身没有 mainCustomerId 字段，别传空字符串）。\n"
+        "【参数】mainCustomerId 必填；opportunityType 默认 1，实测只有 1 会返回推荐产品列表。\n"
+        "【返回】商机详情对象，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "mainCustomerId": {"type": "string"}, "opportunityType": {"type": "integer", "default": 1}}, "required": ["mainCustomerId"]}},
+    {"name": "get_report_config", "description": (
+        "【用途】检视报告配置：分区ID、年度保费统计口径、是否显示智能助手，以及是否允许做风险计算。\n"
+        "【触发场景】准备分析保障缺口、需要知道报告口径时；只读，不生成报告。\n"
+        "【前置依赖】需已登录；hostCustomerId 为户主 customerId。\n"
+        "【参数】hostCustomerId 必填。\n"
+        "【返回】配置对象与风险计算开关，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {
+        "hostCustomerId": {"type": "string"}}, "required": ["hostCustomerId"]}},
+    {"name": "get_report_styles", "description": (
+        "【用途】检视报告可用样式清单（封面图与样式编码）。\n"
+        "【触发场景】问「报告有哪几套模板/样式」时。\n"
+        "【前置依赖】需已登录；无参数。\n"
+        "【返回】样式列表，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_region_list", "description": (
+        "【用途】全国行政区划树（省/市/区县），用于解释地址与地区码。\n"
+        "【触发场景】用户问某地区码对应哪里、要按地区筛选/核对地址时。\n"
+        "【前置依赖】无需登录（公共字典）。无参数。\n"
+        "【返回】行政区划树，节点含名称与编码。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_nationality_list", "description": (
+        "【用途】国籍/地区字典（含中国香港、中国澳门、中国台湾）。\n"
+        "【触发场景】客户建档国籍码需要翻译时。\n"
+        "【前置依赖】无需登录（公共字典）。无参数。\n"
+        "【返回】国籍列表，字段已中文化。"
+    ), "inputSchema": {"type": "object", "properties": {}}},
     {"name": "raw_request", "description": (
-        "【用途】通用逃生舱：直接调用任意已逆向出的内部接口（pm/uoc/pv/ucs/mpls）。此工具已实现并可用。\n"
+        "【用途】只读逃生舱：直接调用已登记为查询类的内部接口（pm/uoc/pv/ucs/mpls）。只能读，不能写。\n"
         "【触发场景】上面的封装工具覆盖不到某个接口，且你明确知道 base、path 与请求体时；不要为了「看看有没有数据」乱试路径。\n"
-        "【前置依赖】需已登录；必须清楚目标接口路径与参数，否则会报业务错误。\n"
+        "【前置依赖】需已登录；path 必须在只读白名单内（未登记路径直接拒绝），必须清楚目标接口路径与参数。\n"
         "【参数】base 选 pm/uoc/pv/ucs/mpls；path 相对路径如“/crm/customer/getBaseInfo”；method 为 GET 或 POST(默认POST)；params 请求体或查询参数对象。\n"
-        "【返回】接口原始返回（字段已中文化，但不走专用工具的脱敏管线；含敏感信息时 Agent 必须自行脱敏后再输出）。\n"
-        "【注意】这是底层工具，用错 path 或参数会返回业务错误；优先用上面已封装的专用工具。"
+        "【返回】接口返回（字段已中文化；密文字段已统一剔除，但本工具不走保单专用脱敏管线，含姓名/证件/手机时 Agent 必须自行脱敏后再输出）。\n"
+        "【注意】这是底层工具，用错 path 或参数会返回业务错误；写接口（add/save/update/delete/submit 等）一律拒绝。优先用上面已封装的专用工具。"
     ), "inputSchema": {"type": "object", "properties": {
         "base": {"type": "string", "enum": ["pm", "uoc", "pv", "ucs", "mpls"]}, "path": {"type": "string"},
         "method": {"type": "string", "enum": ["GET", "POST"], "default": "POST"},
@@ -398,6 +500,15 @@ def _body(name, a):
     if name in ("get_renewal_customers", "get_birthday_customers", "get_followup_customers"):
         return {"pageNum": a.get("pageNum", 1), "pageSize": a.get("pageSize", 20),
                 "param": {"initial": a.get("initial", "")}, "sort": ""}
+    if name == "get_chance_detail":
+        return {"mainCustomerId": a["mainCustomerId"],
+                "opportunityType": _as_int(a.get("opportunityType"), 1)}
+    if name == "get_report_config":
+        return {"hostCustomerId": a["hostCustomerId"]}
+    if name in ("get_company_list", "get_agent_profile", "get_customer_pool_stats",
+                "get_star_stats", "get_family_pool_stats", "get_visitor_stats",
+                "get_report_styles"):
+        return {}
     return _cid(a)
 
 ROUTES = {
@@ -419,9 +530,56 @@ ROUTES = {
     "get_renewal_customers": ("pm", "/crm/renewal/getCustomerList"),
     "get_birthday_customers": ("pm", "/crm/starMap/getBirthdayCustomerPage"),
     "get_followup_customers": ("pm", "/crm/followup/getCustomerList"),
+    "get_company_list": ("pv", "/api/company/getCompanyByType"),
+    "get_agent_profile": ("pm", "/agent/getAgentAuth"),
+    "get_customer_pool_stats": ("pm", "/crm/customer/pool/count"),
+    "get_star_stats": ("pm", "/crm/starMap/getCustomerStatistics"),
+    "get_family_pool_stats": ("pm", "/crm/family/pool/index/count"),
+    "get_visitor_stats": ("pm", "/visitor/bind/getStatistics"),
+    "get_chance_detail": ("pm", "/crm/starMap/chance/info/get"),
+    "get_report_config": ("pv", "/api/report/getReportConfig"),
+    "get_report_styles": ("pv", "/api/report/style/getList"),
 }
 # 返回前必须脱敏的工具（明文不出进程）
-MASK_TOOLS = {"get_family_policies_masked"}
+# get_family_policies 历史上返回明文证件/手机号，保留工具名兼容但强制走脱敏管线。
+MASK_TOOLS = {"get_family_policies", "get_family_policies_masked"}
+
+# raw_request 只读白名单：只放已经逆向并验证为查询类的接口路径。
+# 想加新接口先在这里登记，避免 AI 误调 add/save/update/delete 等写接口。
+READ_PATHS = {p.lower() for p in list({
+    v[1] for v in ROUTES.values()
+}) + [
+    "/policy/host/pageFilter", "/policy/host/pageForView",
+    "/noauth/upl/menu/homepage", "/noauth/upl/menu/product/search/recommend",
+    "/noauth/net/product/detail", "/noauth/net/product/data",
+    "/noauth/net/product/data/by/type",     "/noauth/net/product/data/info",
+    "/noauth/gai/product/detail", "/noauth/gai/product/data",
+    "/noauth/short/product/detail", "/noauth/short/product/data",
+    "/noauth/short/product/data/by/type",
+    "/noauth/medical/product/detail", "/noauth/medical/product/data",
+    "/noauth/service/product/detail",
+    "/crm/customer/label/page", "/crm/customer/pool/count",
+    "/crm/starMap/getCustomerStatistics", "/crm/starMap/getInitialList",
+    "/crm/starMap/chance/info/get", "/crm/family/pool/index/count",
+    "/crm/family/pool/agent/info", "/agent/getAgentAuth",
+    "/visitor/bind/checkBindMiniProgram", "/visitor/bind/getStatistics",
+    "/api/company/getCompanyByType", "/api/report/getHostRiskCalFlag",
+    "/api/report/getReportConfig", "/api/report/advice/getAdvice",
+    "/v2/getReportModuleConfig", "/api/report/style/getList",
+    "/noauth/region/list", "/noauth/nationality/list",
+    "/noauth/studio/service/product/list", "/noauth/studio/service/product/detail/get",
+    "/noauth/studio/main/get", "/noauth/studio/getCompany",
+]}
+
+def _assert_readonly(path):
+    """底层的只读闸门：路径必须在白名单里，且不含写动词。"""
+    import urllib.parse
+    clean = urllib.parse.unquote(str(path or "")).strip().lower()
+    if clean not in READ_PATHS:
+        return {"error": "只读模式：该路径未登记为查询接口，拒绝调用。如需新增请先验证并加入白名单。"}
+    if any(w in clean for w in _WRITE_WORDS) or clean in _BLOCKED_PATHS:
+        return {"error": "只读模式：写操作接口已禁用。"}
+    return None
 
 def http_request(base, path, method, params, noauth=False):
     cred = _cred()
@@ -635,6 +793,9 @@ def call_tool(name, arguments, _raw=False):
             return {"error": "缺少 path"}
         if method not in ("GET", "POST"):
             return {"error": "method 只支持 GET 或 POST"}
+        guard = _assert_readonly(path)
+        if guard:
+            return guard
         result = http_request(base, path, method, arguments.get("params") or {})
         return result if _raw else _decode(result)
     if name == "reset_login":
@@ -687,6 +848,70 @@ def call_tool(name, arguments, _raw=False):
         except Exception:
             ov = None
         return _decode(result, ov)
+    if name == "get_product_detail":
+        pid = str(arguments.get("productId") or "").strip()
+        if not pid:
+            return {"error": "缺少 productId"}
+        # PRO 开头是计划书编号，真正的产品ID藏在详情链接里，先解析。
+        if pid.upper().startswith("PRO"):
+            resolved = ""
+            for menu_id, menu_type in (("250", "plan"), ("249", "all")):
+                sr = http_request("mpls", "/noauth/upl/menu/product/search/recommend", "POST",
+                                  {"pageNum": 1, "pageSize": 500,
+                                   "param": {"menuId": menu_id, "menuType": menu_type,
+                                             "wechatAuth": "true"},
+                                   "tenantId": DEFAULT_TENANT_ID}, noauth=True)
+                items = ((sr.get("datas") or {}).get("list") or []) if isinstance(sr, dict) else []
+                for x in items:
+                    if str(x.get("planProductId") or x.get("productId") or "") == pid:
+                        m = re.search(r"productId=([A-Za-z0-9]+)", str(x.get("productDetailLink") or ""))
+                        if m:
+                            resolved = m.group(1)
+                            break
+                if resolved:
+                    break
+            if resolved:
+                pid = resolved
+        prefix = pid.upper()
+        if prefix.startswith("NETPRO"):
+            channels = ("net",)
+        elif prefix.startswith("SHORT"):
+            channels = ("short",)
+        elif prefix.startswith("MEDPRO"):
+            channels = ("medical",)
+        else:
+            channels = ("net", "gai", "short", "medical", "service")
+        body = {"productId": pid, "tenantId": DEFAULT_TENANT_ID}
+        result = None
+        for channel in channels:
+            r = http_request("mpls", "/noauth/%s/product/detail" % channel, "POST", body, noauth=True)
+            if isinstance(r, dict) and str(r.get("resp_code")) in ("0", "200") and r.get("datas"):
+                result = r
+                break
+        if result is None:
+            return {"error": "未找到该产品的详情（已尝试产品库对应接口）", "productId": pid}
+        if _raw:
+            return result
+        try:
+            import fields
+            ov = dict(fields.PRODUCT_OVERRIDES)
+        except Exception:
+            ov = None
+        return _decode(result, ov)
+    if name == "get_product_data":
+        pid = str(arguments.get("productId") or "").strip()
+        if not pid:
+            return {"error": "缺少 productId"}
+        body = {"productId": pid, "tenantId": DEFAULT_TENANT_ID}
+        channel = "short" if pid.upper().startswith("SHORT") else "net"
+        result = http_request("mpls", "/noauth/%s/product/data/by/type" % channel, "POST", body, noauth=True)
+        if not isinstance(result, dict) or str(result.get("resp_code")) not in ("0", "200"):
+            result = http_request("mpls", "/noauth/%s/product/data" % channel, "POST", body, noauth=True)
+        return result if _raw else _decode(result)
+    if name in ("get_region_list", "get_nationality_list"):
+        path = "/noauth/region/list" if name == "get_region_list" else "/noauth/nationality/list"
+        result = http_request("ucs", path, "POST", {"tenantId": DEFAULT_TENANT_ID}, noauth=True)
+        return result if _raw else _decode(result)
     if name == "get_host_policies":
         cid = arguments.get("customerId")
         if not cid:

@@ -20,7 +20,7 @@
 
 ```
 mcp-fastbao/
-  server.py        MCP 服务端（stdio JSON-RPC，27 工具，零第三方依赖）
+  server.py        MCP 服务端（stdio JSON-RPC，40 工具，全只读，零第三方依赖）
   fields.py        字段中文化：英文 key + 数字码 -> 中文名/中文值/地区名
   dict_maps.py     平台字典码值表（从租户字典实拉生成，逐项照抄）
   sensitive.py     敏感字段脱敏工具
@@ -51,12 +51,19 @@ mcp-fastbao/
 - 登录：`prepare_login`（支持 `force=true` 清旧凭据）、`reset_login`（清凭据）、`get_login_status`、`wait_for_login`、`apply_login`
 - 客户：`list_customers`、`get_customer_detail`、`customer_overview`、`followup_summary`
 - 保单：`get_host_policies`（全量首选）、`get_family_policies`、`get_family_policies_masked`
-- 家庭：`get_host_tab_info`（取 uocCustomerId）、`get_family_insured`（家庭成员名单）、`get_family_security`（保额与亲属关系唯一入口）
-- 检视报告：相关工具见 `tools/list`
-- 在售产品库：`get_product_categories`（栏目清单）、`search_products`（按栏目查在售产品，支持关键字过滤）
-- 其他：`raw_request`（已实现的底层原始请求逃生舱）
+- 家庭：`get_host_tab_info`（取家庭池客户ID，旧文档误称 uocCustomerId）、`get_family_insured`（家庭成员名单）、`get_family_security`（保额与亲属关系唯一入口）
+- 检视报告：`get_report_config`（配置与风险计算开关）、`get_report_styles`（样式清单）。本 MCP 只读，不生成报告。
+- 在售产品库：`get_product_categories`（栏目清单）、`search_products`（按栏目查在售产品，支持关键字过滤）、`get_product_detail`（产品责任/计划/缴费期，按 ID 前缀自动路由）、`get_product_data`（条款/资料索引）
+- 公共字典与公司：`get_company_list`（约300家保险公司）、`get_region_list`（行政区划树）、`get_nationality_list`（国籍字典）
+- 统计与代理人：`get_agent_profile`（当前登录人资质）、`get_customer_pool_stats`、`get_star_stats`、`get_family_pool_stats`、`get_visitor_stats`
+- 商机：`get_chance_detail`（用 `list_opportunities` 返回的 `customerId` 查推荐产品）
+- 其他：`raw_request`（只读逃生舱，仅允许白名单内的查询接口）
 
-**选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。用户问「在售产品/产品库/有什么重疾险」用 `search_products`，不要用保单工具推——保单只能说明客户已买什么。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
+**只读约束**：全部业务工具只读取数据。底层 `raw_request` 即便传 POST，路径也必须在 `server.py` 的 `READ_PATHS` 白名单内，且不得含 add/save/update/delete/submit 等写动词；报告生成、投保下单、登录等写接口一律拒绝。未登记路径直接报错，不会打到平台。
+
+**选型提示**：查某人名下/托管/全部保单一律用 `get_host_policies`，不要用 `get_family_policies`（只覆盖平台自动单，会漏手动托管）；家庭树要成员名单用 `get_family_insured`，要亲属关系用 `get_family_security`；`get_host_policies` 只有保费没有保额，保额只能看 `get_family_security`。用户问「在售产品/产品库/有什么重疾险」用 `search_products`，要条款/责任/投保条件用 `get_product_detail`，不要用保单工具推——保单只能说明客户已买什么。`get_login_status`/`wait_for_login` 只判断本地 token 文件是否存在，不代表凭据有效，必须 `apply_login` 才算真正登录。
+
+**实测口径差异**：`get_host_tab_info` 和 `get_family_policies` 的「家庭保单数」是订单级明细（如 28 条，含已失效/到期未续），`get_host_policies` 是有效托管保单唯一化结果（如 15 条）。做年检、年缴保费、续期排期必须用 `get_host_policies` 这一套。`get_family_security` 目前 `riskGap`/`riskExposure` 全为 0、预估保费 -1，只能读 `existingCoverage`（万元），不能据此做缺口分析。
 
 **get_family_security 关键参数**：`hostCustomerId` 必填，`customerId` 传空串 `""` 才是查全家，传了具体 ID 就只返回那一个人（实测传户主 ID 只回 1 人、传空回 7 人）。要查全家千万不要填 `customerId`。返回的 `relation` 亲属关系由客户建档手工维护，实测错标很多，不能直接拿来画家庭树，需要与保单投保人/被保人关系交叉验证。
 
@@ -65,5 +72,7 @@ mcp-fastbao/
 ## 凭据与隐私
 
 - 凭据文件、浏览器 profile、抓包文件、客户导出 Excel、客户报告均已从本仓库移除。
-- 所有工具默认对姓名、证件号、手机号做脱敏；需要明文时请自行在受控环境处理。
+- 所有工具对姓名、证件号、手机号做脱敏，`get_family_policies` 也已强制走脱敏管线（历史版本曾返回明文，现已封堵），打印号保留原值用于对账。
+- `certificatesNumCipher` / `phoneNumberCipher` 等密文字段在输出层统一剔除，不进入对话上下文。
+- `raw_request` 只放行已验证的查询接口；写接口即使知道路径也不会执行。
 - 不要把 `tmp/` 下的任何文件提交到版本控制。

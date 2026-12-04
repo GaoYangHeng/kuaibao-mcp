@@ -179,6 +179,57 @@ FIELD_NAMES = {
     "primaryInsuranceCode": "主险编码", "primaryInsuranceName": "主险名称",
     "secondaryInsuranceCode": "附加险编码", "secondaryInsuranceName": "附加险名称",
     "forSale": "是否可售", "accountType": "账户类型",
+    # 产品详情 / 产品资料（noauth/product/detail、product/data）
+    "isTemporarily": "是否停售", "salesType": "销售类型", "customParam": "自定义参数",
+    "planLiabs": "计划责任", "rideliabs": "附加险责任", "liabExtra": "责任扩展",
+    "payType": "缴费方式", "plans": "保障计划", "infos": "资料分组",
+    "customInfos": "自定义资料", "infoSort": "资料排序", "dataType": "资料类型",
+    "productFullName": "产品全称", "comId": "保险公司ID", "comName": "保险公司",
+    "hotLine": "客服电话", "mergeGroup": "所属集团", "mergeCompanyCode": "集团编码",
+    "mergeFlag": "合并标记", "firstPinyin": "首字母拼音", "comLogo": "公司Logo",
+    "label": "标签名称", "value": "标签值", "name": "名称",
+    # 产品责任/资料审计补充（全工具实调 97 个未登记键）
+    "child": "下级地区", "product": "产品资料", "fileType": "资料类型",
+    "fileFormatType": "文件格式", "fileName": "文件名", "downloadFilePath": "下载地址",
+    "nameCn": "中文名称", "nameEn": "英文名称", "showCn": "显示名称",
+    "recordTime": "记录时间", "recordType": "记录类型", "browseTime": "浏览时间",
+    "typeName": "类型名称", "shareAllCount": "分享总数", "supportName": "支持名称",
+    "specialDesc": "特别说明", "supportDesc": "支持说明", "isShareShow": "是否展示分享",
+    "link": "链接", "coveragePeriod": "保障期间", "recordMap": "记录映射",
+    "condition": "条件", "ageLabel": "年龄标签", "ageInsured": "投保年龄",
+    "agePet": "宠物年龄", "genderLabel": "性别标签", "permLabel": "权限标签",
+    "jobRangeType": "职业类别", "waitPeriod": "等待期", "hesitateConfig": "犹豫期配置",
+    "planCondition": "计划条件", "clacType": "计算类型", "insureTypeOne": "投保类型一",
+    "insureTypeTwoName": "投保类型二", "isShowCustomer": "是否对客户展示",
+    "isShowShareCustomer": "是否对分享客户展示", "marketAttributes": "市场属性",
+    "suggestMessage": "建议文案", "keyWords": "关键词", "theme": "主题",
+    "agentVideoImgPath": "代理人视频封面", "agentVideoUrl": "代理人视频地址",
+    "nonAgentVideoImgPath": "非代理人视频封面", "nonAgentVideoUrl": "非代理人视频地址",
+    "activityBarImgPath": "活动栏图片", "activityBarPath": "活动栏路径",
+    "isCountdownType": "是否倒计时", "featureImgPaths": "特色图片列表",
+    "showCompanyLogo": "是否显示公司Logo", "audioName": "音频名称", "audioUrl": "音频地址",
+    "recordNO": "记录编号", "labelIds": "标签ID列表", "labels": "标签列表",
+    "labelPaths": "标签路径列表", "labelFlags": "标签标记", "discountTips": "优惠提示",
+    "supportLabels": "支持标签", "companyLogo": "公司Logo", "comType": "公司类型",
+    "fullComName": "公司全称", "preSale": "售前", "userGroupId": "用户组ID",
+    "maxInternalTotal": "内部上限", "maxExternalTotal": "外部上限",
+    "agencyCompany": "代理机构", "onlyShow": "仅展示", "tips": "提示",
+    "isMaintain": "是否维护中", "businessChannel": "业务渠道",
+    "insuranceCategoryCode": "险种分类编码", "startTime": "开始时间", "endTime": "结束时间",
+    "qualification": "资格", "identityType": "身份类型", "testAuth": "测试权限",
+    "totalCount": "总数", "unTradedCustomerCount": "未成交客户数",
+    "f200Url": "F200链接", "hostAndTradedUrl": "已托管已成交链接",
+    "hostAndNoTradedUrl": "已托管未成交链接", "noHostAndTradedUrl": "未托管已成交链接",
+    "noHostAndNoTradedUrl": "未托管未成交链接", "noActivityUrl": "不活跃客户链接",
+    "productLiabId": "责任ID", "productLiabCode": "责任编码", "liabGroupId": "责任组ID",
+    "productLiabName": "责任名称", "productLiabDesc": "责任描述",
+    "productLiabFormula": "责任公式", "amountFormulaExpression": "保额公式表达式",
+    "productLiabSort": "责任排序", "amountFormula": "保额公式",
+    "creator": "创建人", "liabId": "责任ID", "optionalLiab": "可选责任",
+    "shareSubHeading": "分享副标题", "recommendProductType": "推荐产品类型",
+    "recommendProductName": "推荐产品名称", "recommendProductDetailLink": "推荐产品详情链接",
+    "recommendProductDataLink": "推荐产品资料链接", "recommendProductCode": "推荐产品编码",
+    "recommendMarketLabel": "推荐产品市场标签", "recommendConditionLabels": "推荐产品投保条件",
     # 实调补充：客户总览/画像/服务记录/托管保单/产品库
     "activeDistribution": "活跃分布", "criCount": "CRI客户数",
     "highActiveRatio": "高活跃占比", "midActiveRatio": "中活跃占比",
@@ -573,7 +624,9 @@ def decode_record(record, deep=True, overrides=None):
         return record
     out = {}
     for key, value in record.items():
-        if key in DROP_FIELDS:
+        # 密文字段（如 certificatesNumCipher / phoneNumberCipher）对业务无意义，
+        # 且一旦前端密钥泄露等同明文，统一在输出层剔除。
+        if key in DROP_FIELDS or str(key).lower().endswith("cipher"):
             continue
         name = dynamic_field_name(key) or FIELD_NAMES.get(key, key)
         if deep and isinstance(value, dict):
