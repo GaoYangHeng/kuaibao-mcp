@@ -637,6 +637,17 @@ def _company_hits(rows, keyword):
     fields = ("comName", "comFullName", "comId", "firstPinyin")
     rank_of = {"comName": 0, "comFullName": 1, "comId": 2, "firstPinyin": 3}
 
+    # 单字母输入只按拼音首字母精确匹配：否则 "T" 会把 PaTica / DTHealth
+    # 这类英文名按子串命中排在太平洋/太平前面，与「拼音首字母」语义不符。
+    if len(kw) == 1 and kw.isalpha():
+        hits = [c for c in rows if str(c.get("firstPinyin") or "").strip().lower() == kw]
+        note = ""
+        if len(hits) > COMPANY_HIT_LIMIT:
+            note = "按拼音首字母匹配 %d 家，仅显示前 %d 家；请补充关键词缩小范围。" % (
+                len(hits), COMPANY_HIT_LIMIT)
+            hits = hits[:COMPANY_HIT_LIMIT]
+        return hits, note
+
     def parts(c):
         return [str(c.get(k) or "") for k in fields]
 
@@ -653,7 +664,20 @@ def _company_hits(rows, keyword):
         if best_rank is not None:
             subs.append((best_rank, best_cover, idx, c))
     if subs:
-        subs.sort(key=lambda x: (x[0], -x[1], x[2]))
+        # 简称命中永远排最前；同为全称命中时，优先简称与关键词重合多的，
+        # 其次关键词在全称里出现越靠后（前缀越具体，如「中国太平洋财产保险」
+        # 比「XX财产保险」更可能就是用户口语里说的那家），避免「财产」这类
+        # 泛词把太平洋财险挤出前 20。
+        def sub_key(x):
+            rank, cover, idx, c = x
+            if rank != 1:
+                return (rank, -cover, idx)
+            name = str(c.get("comName") or "").lower()
+            full = str(c.get("comFullName") or "").lower()
+            hit_chars = sum(1 for ch in set(kw) if ch in name)
+            pos = full.find(kw)
+            return (rank, -hit_chars, -pos, -cover, idx)
+        subs.sort(key=sub_key)
         hits = [c for _, _, _, c in subs]
         note = ""
         if len(hits) > COMPANY_HIT_LIMIT:
@@ -664,7 +688,7 @@ def _company_hits(rows, keyword):
     # 2) 兜底：纯字母数字（编码/全拼）不凑字，避免 COM000073 拆成 C/O/M 全表命中。
     ascii_only = not any("\u4e00" <= ch <= "\u9fff" for ch in kw)
     if ascii_only:
-        return [], "未找到匹配的公司；编码与拼音首字母需精确匹配。"
+        return [], "未找到匹配的公司；拼音仅支持单个首字母（如 T），不支持全拼（如 taiping），编码需精确匹配。"
 
     chars = {ch for ch in kw if not ch.isspace()}
     if not chars:
